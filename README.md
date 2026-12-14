@@ -1,5 +1,7 @@
 # Ledge
 
+![Ledge: spreadsheets that never call home](assets/brand/banner-1500x500.png)
+
 A spreadsheet that lives on your computer, not in someone else's.
 
 Ledge opens and saves real `.xlsx` files. Excel opens what it makes. There is no
