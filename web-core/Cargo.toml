@@ -1,0 +1,36 @@
+[package]
+name = "ledger_web_core"
+version = "0.3.0"
+edition = "2021"
+description = "Ledge's engine for the browser: the same model, formulas and xlsx code"
+
+[lib]
+name = "ledger_web_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# A browser has no files, so the calamine fallback (.xls, .ods) is left out.
+no_calamine = []
+default = ["no_calamine"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+umya-spreadsheet = "2"
+# The same zip code the desktop app uses, for the parts a save copies back.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+petgraph = "0.7"
+thiserror = "2"
+chrono = "0.4"
+regex = "1"
+
+# A browser has no random device; getrandom's "js" feature uses the browser's
+# own random numbers instead. It is only needed for the wasm build.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

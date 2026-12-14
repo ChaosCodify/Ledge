@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ledge - Offline Spreadsheet</title>
+  <link rel="icon" type="image/svg+xml" href="/src/logo.svg" />
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <!-- Shown by the web build, ignored by the desktop window. -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#2c6280" />
+  <meta name="description" content="Ledge: a local-first .xlsx spreadsheet. No account, no network needed." />
+  <!-- In the head, so the chrome is never drawn without its styles. -->
+  <link rel="stylesheet" href="/src/styles.css" />
+
+
+
+</head>
+<body>
+  <!-- App Header & Menu Bar -->
+  <header class="app-header" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region>
+      <svg width="19" height="19" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#2c6280"/>
+        <g fill="#f5efe1">
+          <rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="4.6" y="12.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="4.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="12.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="20.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+        </g>
+      </svg>
+      Ledge
+    </div>
+    <nav class="menu-bar" data-tauri-drag-region>
+      <div class="menu" id="menu-file">
+        <button class="menu-title">File</button>
+        <div class="menu-dropdown">
+          <button class="menu-item" data-action="new">New</button>
+          <button class="menu-item" data-action="open">Open…</button>
+          <div class="menu-sub-wrap">
+            <button class="menu-item menu-sub-title" aria-haspopup="true">Save <span class="shortcut">Ctrl+S</span><span class="arrow">▸</span></button>
+            <div class="menu-sub">
+              <button class="menu-item" data-action="save">Save .xlsx <span class="shortcut">Ctrl+S</span></button>
+              <button class="menu-item" data-action="save-as">Save as .xlsx…</button>
+              <div class="menu-sep"></div>
+              <div class="menu-label">Other file types</div>
+              <button class="menu-item" data-action="export-html">Export as HTML…</button>
+              <button class="menu-item" data-action="export-csv">Export as CSV…</button>
+            </div>
+          </div>
+          <button class="menu-item" data-action="close-window">Close <span class="shortcut">Alt+F4</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="print">Print… <span class="shortcut">Ctrl+P</span></button>
+          <button class="menu-item" data-action="versions">Version history…</button>
+          <button class="menu-item" data-action="compare">Compare two files…</button>
+          <div class="menu-sep"></div>
+          <div class="menu-label">Recent</div>
+          <div id="recent-files" class="recent-files"></div>
+          <button class="menu-item" data-action="recover">Recover autosave</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="settings">Settings…</button>
+        </div>
+      </div>
+      <div class="menu" id="menu-edit">
+        <button class="menu-title">Edit</button>
+        <div class="menu-dropdown">
+          <button class="menu-item" data-action="undo">Undo <span class="shortcut">Ctrl+Z</span></button>
+          <button class="menu-item" data-action="redo">Redo <span class="shortcut">Ctrl+Y</span></button>
+          <button class="menu-item" data-action="cut">Cut <span class="shortcut">Ctrl+X</span></button>
+          <button class="menu-item" data-action="copy">Copy <span class="shortcut">Ctrl+C</span></button>
+          <button class="menu-item" data-action="paste">Paste <span class="shortcut">Ctrl+V</span></button>
+          <button class="menu-item" data-action="paste-values">Paste Values Only</button>
+          <button class="menu-item" data-action="paste-formats">Paste Formats Only</button>
+          <button class="menu-item" data-action="paste-transpose">Paste Transposed</button>
+          <button class="menu-item" data-action="find">Find &amp; Replace… <span class="shortcut">Ctrl+F</span></button>
+          <button class="menu-item" data-action="fill-down">Fill Down <span class="shortcut">Ctrl+D</span></button>
+          <button class="menu-item" data-action="fill-right">Fill Right <span class="shortcut">Ctrl+R</span></button>
+          <button class="menu-item" data-action="clear-contents">Clear Contents <span class="shortcut">Del</span></button>
+        </div>
+      </div>
+      <div class="menu" id="menu-format">
+        <button class="menu-title">Format</button>
+        <div class="menu-dropdown">
+          <button class="menu-item" data-action="bold"><b>B</b> Bold</button>
+          <button class="menu-item" data-action="italic"><i>I</i> Italic</button>
+          <button class="menu-item" data-action="underline"><u>U</u> Underline</button>
+          <div class="menu-sep"></div>
+          <div class="menu-label">Text rotation</div>
+          <button class="menu-item" data-action="rotate-up">Turn up 45°</button>
+          <button class="menu-item" data-action="rotate-down">Turn down 45°</button>
+          <button class="menu-item" data-action="rotate-vertical">Vertical (90°)</button>
+          <button class="menu-item" data-action="rotate-none">Flat (no rotation)</button>
+        </div>
+      </div>
+      <div class="menu" id="menu-insert">
+        <button class="menu-title">Insert</button>
+        <div class="menu-dropdown">
+          <button class="menu-item" data-action="media-image">Picture in this cell…</button>
+          <button class="menu-item" data-action="media-video">Video in this cell…</button>
+          <button class="menu-item" data-action="widget-attach">Widget in this cell…</button>
+          <button class="menu-item" data-action="widget-open">Open the widget on this cell</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="js-cell">JavaScript cell…</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="extra-clear">Remove the extra on this cell</button>
+        </div>
+      </div>
+      <div class="menu" id="menu-sheet">
+        <button class="menu-title">Sheet</button>
+        <div class="menu-dropdown">
+          <button class="menu-item" data-action="insert-row">Insert Row(s) Above</button>
+          <button class="menu-item" data-action="insert-col">Insert Column(s) Left</button>
+          <button class="menu-item" data-action="delete-row">Delete Row(s)</button>
+          <button class="menu-item" data-action="delete-col">Delete Column(s)</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="merge">Merge Cells</button>
+          <button class="menu-item" data-action="unmerge">Unmerge Cells</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="break-above">Page break above this row</button>
+          <button class="menu-item" data-action="break-clear">Clear page breaks</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="hide-rows">Hide Rows</button>
+          <button class="menu-item" data-action="hide-cols">Hide Columns</button>
+          <button class="menu-item" data-action="show-rows">Show All Hidden Rows and Columns</button>
+        </div>
+      </div>
+      <div class="menu" id="menu-data">
+        <button class="menu-title">Data</button>
+        <div class="menu-dropdown">
+          <button class="menu-item" data-action="sort-asc">Sort A to Z (active column)</button>
+          <button class="menu-item" data-action="sort-desc">Sort Z to A (active column)</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="remove-duplicates">Remove Duplicate Rows</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="filter-value">Filter Rows by Active Cell Value</button>
+          <button class="menu-item" data-action="clear-filter">Clear Filter</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="checks">Self-check…</button>
+          <button class="menu-item" data-action="check-cell">Mark this cell as expected</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="data-tables">Data tables…</button>
+          <button class="menu-item" data-action="link-data">Link a data file…</button>
+          <div class="menu-sep"></div>
+          <div class="menu-label">Text to Columns</div>
+          <button class="menu-item" data-action="split-comma">Split at comma</button>
+          <button class="menu-item" data-action="split-tab">Split at tab</button>
+          <button class="menu-item" data-action="split-semicolon">Split at semicolon</button>
+          <button class="menu-item" data-action="split-space">Split at space</button>
+        </div>
+      </div>
+      <div class="menu" id="menu-view">
+        <button class="menu-title">View</button>
+        <div class="menu-dropdown">
+          <button class="menu-item" data-action="palette">Command palette <span class="shortcut">Ctrl+K</span></button>
+          <button class="menu-item" data-action="notes">Notes panel…</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="zoom-in">Zoom In <span class="shortcut">Ctrl++</span></button>
+          <button class="menu-item" data-action="zoom-out">Zoom Out <span class="shortcut">Ctrl+-</span></button>
+          <button class="menu-item" data-action="zoom-100">Zoom to 100% <span class="shortcut">Ctrl+0</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="freeze">Freeze Panes</button>
+          <button class="menu-item" data-action="freeze-top">Freeze Top Row</button>
+          <button class="menu-item" data-action="unfreeze">Unfreeze Panes</button>
+        </div>
+      </div>
+    </nav>
+    <div class="window-controls">
+      <button id="win-min" title="Minimize" aria-label="Minimize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><line x1="2" y1="5" x2="8" y2="5" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button id="win-max" title="Maximize" aria-label="Maximize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="2" y="2" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button id="win-close" title="Close" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    </div>
+  </header>
+
+  <!-- Format Toolbar -->
+  <div class="ui-bar" id="format-toolbar">
+    <span class="tb-group">
+      <select id="tb-font-size" title="Font size" class="tb-select">
+        <option value="8">8</option>
+        <option value="9">9</option>
+        <option value="10">10</option>
+        <option value="11">11</option>
+        <option value="12">12</option>
+        <option value="14">14</option>
+        <option value="16">16</option>
+        <option value="18">18</option>
+        <option value="20">20</option>
+        <option value="24">24</option>
+      </select>
+      <button id="tb-bold" class="tb-btn tb-bold" title="Bold">B</button>
+      <button id="tb-italic" class="tb-btn tb-italic" title="Italic"><i>I</i></button>
+      <button id="tb-underline" class="tb-btn tb-underline" title="Underline"><u>U</u></button>
+    </span>
+    <span class="tb-group">
+      <label class="tb-colorwrap" title="Text color">
+        <input type="color" id="tb-fg-color" value="#f0f0f5" />
+        <span class="tb-colorlabel" id="tb-fg-label">A</span>
+      </label>
+      <label class="tb-colorwrap" title="Fill color">
+        <input type="color" id="tb-bg-color" value="#000000" />
+        <span class="tb-swatch" id="tb-bg-swatch"></span>
+      </label>
+      <button id="tb-clear-color" class="tb-btn" title="Clear fill color">∅</button>
+    </span>
+    <span class="tb-group" id="tb-align-group">
+      <button id="tb-align-left" class="tb-btn" title="Align left">≡</button>
+      <button id="tb-align-center" class="tb-btn" title="Align center">☰</button>
+      <button id="tb-align-right" class="tb-btn" title="Align right">≡·</button>
+    </span>
+    <span class="tb-group">
+      <button id="tb-valign-top" class="tb-btn" title="Align top">⇑</button>
+      <button id="tb-valign-middle" class="tb-btn" title="Align middle">⥮</button>
+      <button id="tb-valign-bottom" class="tb-btn" title="Align bottom">⇓</button>
+      <button id="tb-wrap" class="tb-btn" title="Wrap text">W</button>
+    </span>
+    <span class="tb-group">
+      <select id="tb-number-format" title="Number format" class="tb-select">
+        <option value="">General</option>
+        <option value="0">0</option>
+        <option value="0.0">0.0</option>
+        <option value="0.00">0.00</option>
+        <option value="#,##0">#,##0</option>
+        <option value="#,##0.00">#,##0.00</option>
+        <option value="0%">0%</option>
+        <option value="0.0%">0.0%</option>
+        <option value="0.00%">0.00%</option>
+        <option value="$#,##0.00">$#,##0.00</option>
+        <option value="yyyy-mm-dd">Date 2026-12-11</option>
+        <option value="d-mmm-yy">Date 11-Dec-26</option>
+        <option value="yyyy-mm-dd hh:mm">Date + time</option>
+        <option value="h:mm AM/PM">Time 1:05 PM</option>
+        <option value="hh:mm:ss">Time 13:05:00</option>
+        <option value="@">Text</option>
+      </select>
+      <button id="tb-border" class="tb-btn" title="Toggle cell border">⊞</button>
+    </span>
+    <span class="tb-group">
+      <button id="tb-clear-format" class="tb-btn" title="Clear formatting">Erase</button>
+    </span>
+    <span class="tb-group tb-end">
+      <button id="theme-toggle" class="theme-toggle" title="Switch to dark mode" aria-label="Switch to dark mode">
+        <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg>
+      </button>
+    </span>
+  </div>
+
+  <!-- Formula Bar -->
+  <div class="formula-bar-container">
+    <div class="active-cell-box" id="active-cell-indicator">A1</div>
+    <div class="fx-label">fx</div>
+    <input type="text" class="formula-input" id="formula-input" placeholder="Enter value or formula (e.g. =SUM(A1:B10))" spellcheck="false" />
+  </div>
+
+  <!-- Grid Canvas Viewport -->
+  <main class="grid-viewport-container" id="grid-container">
+    <canvas id="grid-canvas"></canvas>
+    <textarea id="cell-editor-overlay" spellcheck="false"></textarea>
+  </main>
+
+  <!-- Footer Status & Sheets -->
+  <footer class="footer-bar">
+    <div class="sheet-tabs" id="sheet-tabs-container">
+      <div class="sheet-tab active">Sheet1</div>
+      <button class="add-sheet-btn" id="btn-add-sheet">+</button>
+    </div>
+    <div class="status-info">
+      <span id="status-text">Ready</span>
+      <span id="status-stats"></span>
+      <span id="status-selection">Cell: A1</span>
+    </div>
+    <div class="zoom-control">
+      <button id="zoom-out" class="zoom-btn" title="Zoom out" aria-label="Zoom out">−</button>
+      <button id="zoom-label" class="zoom-btn zoom-value" title="Zoom to 100%">100%</button>
+      <button id="zoom-in" class="zoom-btn" title="Zoom in" aria-label="Zoom in">+</button>
+    </div>
+  </footer>
+
+  <!-- Only filled while printing: the sheet as a paper-sized table. -->
+  <div id="print-root" aria-hidden="true"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

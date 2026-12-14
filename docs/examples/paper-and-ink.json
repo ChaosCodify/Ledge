@@ -1,0 +1,33 @@
+{
+  "name": "Paper and ink",
+  "base": "light",
+  "colors": {
+    "bg-dark": "#f6efdd",
+    "panel-bg": "#efe6d2",
+    "border-color": "#d8cbb0",
+    "header-bg": "#e9dfc7",
+    "text-main": "#332f26",
+    "text-muted": "#6d6555",
+    "accent-color": "#7a4b8c",
+    "accent-light": "rgba(122, 75, 140, 0.14)",
+    "selection-bg": "rgba(122, 75, 140, 0.12)",
+    "selection-border": "#7a4b8c",
+    "grid-line": "#e2d7bd",
+    "header-text": "#5b5446"
+  },
+  "canvas": {
+    "bg": "#f6efdd",
+    "gridLine": "#e2d7bd",
+    "headerBg": "#e9dfc7",
+    "headerLine": "#d8cbb0",
+    "headerText": "#5b5446",
+    "headerTextSelected": "#7a4b8c",
+    "headerSelected": "#e0d4b8",
+    "cornerBg": "#e4d9be",
+    "activeRing": "#7a4b8c",
+    "selectionFill": "rgba(122, 75, 140, 0.12)",
+    "selectionBorder": "#7a4b8c",
+    "text": "#332f26",
+    "errorText": "#9c3b2e"
+  }
+}

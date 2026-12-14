@@ -1,0 +1,29 @@
+[package]
+name = "ledge"
+version = "0.3.0"
+description = "Local-First .xlsx-Compatible Spreadsheet App"
+authors = ["Nexus"]
+edition = "2021"
+
+[lib]
+name = "ledger_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+umya-spreadsheet = "2"
+calamine = "0.26"
+petgraph = "0.7"
+thiserror = "2"
+chrono = "0.4"
+regex = "1"
+tauri-plugin-dialog = "2.9.0"
+zip = "2"
+
+

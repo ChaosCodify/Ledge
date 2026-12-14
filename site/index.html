@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ledge — an offline spreadsheet for Windows</title>
+<meta name="description" content="Ledge is a free spreadsheet for Windows. It opens and saves real .xlsx files. No account, no cloud, no telemetry. It works with the network off." />
+<meta name="theme-color" content="#2c6280" />
+<link rel="icon" href="./img/icon.png" sizes="any" />
+<meta property="og:title" content="Ledge — an offline spreadsheet for Windows" />
+<meta property="og:description" content="Opens and saves real .xlsx files. No account, no cloud, no telemetry." />
+<meta property="og:image" content="./img/app.png" />
+<style>
+  :root {
+    --ink: #17262e;
+    --teal: #2c6280;
+    --teal-dark: #234f68;
+    --cream: #f5efe1;
+    --paper: #fbf8f1;
+    --card: #ffffff;
+    --muted: #5b6f7a;
+    --line: #e4dbc9;
+    --radius: 14px;
+    --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Consolas", "SF Mono", "Menlo", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--teal); }
+  .wrap { width: min(1080px, calc(100% - 40px)); margin: 0 auto; }
+
+  /* Header */
+  header {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(251, 248, 241, 0.92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  header .wrap {
+    display: flex; align-items: center; gap: 12px;
+    min-height: 62px; flex-wrap: wrap;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 700; font-size: 19px; letter-spacing: -0.2px;
+    color: var(--ink); text-decoration: none;
+  }
+  .brand svg { display: block; border-radius: 7px; }
+  nav { margin-left: auto; display: flex; gap: 22px; font-size: 15px; align-items: center; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--teal); }
+  nav a.top-try {
+    background: var(--teal); color: #fff; font-weight: 600;
+    padding: 7px 15px; border-radius: 8px;
+  }
+  nav a.top-try:hover { background: var(--teal-dark); color: #fff; }
+
+  /* Hero */
+  .hero { padding: 66px 0 40px; }
+  .hero .wrap {
+    display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center;
+  }
+  h1 {
+    font-size: clamp(30px, 4.4vw, 50px);
+    line-height: 1.08; letter-spacing: -1.2px;
+    margin: 0 0 18px; font-weight: 800;
+  }
+  h1 span { color: var(--teal); }
+  .lede { font-size: 18px; color: var(--muted); margin: 0 0 28px; max-width: 30em; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn {
+    display: inline-flex; flex-direction: column; gap: 1px;
+    padding: 13px 22px; border-radius: 10px;
+    text-decoration: none; font-weight: 600; font-size: 16px;
+    border: 1px solid transparent; transition: transform .08s ease, background .15s ease;
+  }
+  .btn small { font-weight: 400; font-size: 12.5px; opacity: .85; }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-main { background: var(--teal); color: #fff; }
+  .btn-main:hover { background: var(--teal-dark); }
+  .btn-alt { background: var(--card); color: var(--ink); border-color: var(--line); }
+  .btn-alt:hover { border-color: var(--teal); }
+  .note { margin: 18px 0 0; font-size: 13.5px; color: var(--muted); }
+  .pill {
+    display: inline-block; margin: 0 0 14px;
+    padding: 4px 12px; border-radius: 999px;
+    background: var(--cream); border: 1px solid var(--line);
+    color: var(--teal); font-size: 13px; font-weight: 700; letter-spacing: .4px;
+    text-transform: uppercase;
+  }
+
+  .shot {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--card);
+    box-shadow: 0 14px 34px rgba(23, 38, 46, .12);
+  }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  /* Sections */
+  section { padding: 54px 0; }
+  section + section { border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(22px, 2.6vw, 29px); margin: 0 0 8px; letter-spacing: -0.5px; }
+  .sub { color: var(--muted); margin: 0 0 28px; max-width: 44em; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 20px 20px 18px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; font-size: 14.5px; color: var(--muted); }
+
+  .honest { background: var(--cream); border-radius: var(--radius); padding: 30px 32px; }
+  .honest h2 { margin-bottom: 14px; }
+  .honest ul { margin: 0; padding-left: 20px; color: #43555f; }
+  .honest li { margin: 7px 0; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: step; }
+  .step { position: relative; padding-left: 46px; }
+  .step::before {
+    counter-increment: step; content: counter(step);
+    position: absolute; left: 0; top: 0;
+    width: 30px; height: 30px; border-radius: 50%;
+    background: var(--teal); color: #fff;
+    display: grid; place-items: center; font-weight: 700; font-size: 15px;
+  }
+  .step h3 { margin: 2px 0 4px; font-size: 15.5px; }
+  .step p { margin: 0; font-size: 14.5px; color: var(--muted); }
+  code {
+    font-family: var(--mono); font-size: 13px;
+    background: var(--cream); border: 1px solid var(--line);
+    border-radius: 5px; padding: 1px 5px;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { width: 34%; font-weight: 600; color: var(--muted); }
+
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 26px 0 40px; font-size: 14px; color: var(--muted);
+  }
+  footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; }
+
+  @media (max-width: 820px) {
+    .hero { padding-top: 40px; }
+    .hero .wrap { grid-template-columns: 1fr; gap: 30px; }
+    .shot { order: -1; }
+    .cards, .steps { grid-template-columns: 1fr; }
+    nav { gap: 16px; font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="./">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#2c6280"/>
+        <g fill="#f5efe1">
+          <rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="4.6" y="12.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="4.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="12.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+          <rect x="20.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+        </g>
+      </svg>
+      Ledge
+    </a>
+    <nav>
+      <a href="#what">What you get</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#limits">Limits</a>
+      <a href="#browser">In a browser</a>
+      <a class="top-try" href="./app/">Try now</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero" id="download">
+    <div class="wrap">
+      <div>
+        <p class="pill">Beta — version 0.3.0</p>
+        <h1>A spreadsheet that <span>never calls home</span>.</h1>
+        <p class="lede">
+          Ledge opens and saves real <code>.xlsx</code> files on your own computer.
+          No account. No cloud. No telemetry in the app. Turn the network off and it still works.
+        </p>
+        <!-- Change the account and repository name here when the repo is public. -->
+        <div class="buttons">
+          <a class="btn btn-main" href="./app/">
+            Try now
+            <small>No install · opens in your browser</small>
+          </a>
+          <a class="btn btn-alt" href="https://github.com/ChaosCodify/Ledge/releases/latest">
+            Download for Windows
+            <small>4.1 MB installer · Windows 10 and 11</small>
+          </a>
+        </div>
+        <p class="note">Or <a href="https://github.com/ChaosCodify/Ledge/releases/latest">download the same app as a zip</a> (1.3 MB). It runs from your own folder, with no internet.</p>
+        <p class="note"><strong>Beta: not ready to be your only spreadsheet.</strong> It can lose or break a file. Use it on copies, and keep a copy of important work.</p>
+        <p class="note">Free. Open source under the MIT licence.</p>
+        <p class="note"><strong>Made with AI help.</strong> A person set the goals and tested the result. AI makes mistakes, so keep a copy of your work.</p>
+      </div>
+      <figure class="shot">
+        <img src="./img/app.png" alt="Ledge with a small sheet open: item, cost, quantity and total, with a SUM-style total below." width="1000" height="700" />
+      </figure>
+    </div>
+  </div>
+
+  <section id="what">
+    <div class="wrap">
+      <h2>What you get</h2>
+      <p class="sub">The parts of Excel that most people use, and nothing that slows your PC down.</p>
+      <div class="cards">
+        <div class="card">
+          <h3>Real .xlsx files</h3>
+          <p>Excel opens what Ledge saves. Ledge opens what Excel made. Column widths, formats, frozen panes and merged cells stay in place.</p>
+        </div>
+        <div class="card">
+          <h3>Formulas that behave</h3>
+          <p>SUM, IF, VLOOKUP and the usual set. Errors show the same codes as Excel, such as <code>#NAME?</code> and <code>#DIV/0!</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Nothing leaves your PC</h3>
+          <p>No sign-in, no sync, no usage reports. The app itself makes no network request at all.</p>
+        </div>
+        <div class="card">
+          <h3>Light on old machines</h3>
+          <p>About 15 MB installed. The grid is one canvas, so it draws with the plain 2D graphics every Windows 10 PC has. 2 GB of RAM is enough.</p>
+        </div>
+        <div class="card">
+          <h3>A save that tells the truth</h3>
+          <p>If a part of the file cannot be kept, Ledge says so before it writes. Charts, comments, tables and macros are copied back on save.</p>
+        </div>
+        <div class="card">
+          <h3>Your work is safe</h3>
+          <p>Undo and redo, autosave recovery after a crash, version history per file, and a compare of two files side by side.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <div class="wrap">
+      <h2>Who can see your data</h2>
+      <p class="sub">Short answer: you. Not the host, and not me.</p>
+      <div class="cards">
+        <div class="card">
+          <h3>Your sheet stays with you</h3>
+          <p>The app sends no cell, no formula and no file name anywhere. It asks for no account, so there is nothing to log in to.</p>
+        </div>
+        <div class="card">
+          <h3>The online copy has a host</h3>
+          <p>The company that runs the web address counts visits, the way most websites do. That count does not hold your cells or your file names. The installed app has no host at all.</p>
+        </div>
+        <div class="card">
+          <h3>I cannot see your data</h3>
+          <p>No server of mine receives your sheet. I cannot open it, read it or count it. If the file stays on your disk, only you have it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="wrap honest">
+      <h2>The honest list</h2>
+      <ul>
+        <li><strong>Macros do not run.</strong> A file keeps its macro, but Ledge never runs it.</li>
+        <li><strong>You cannot build a pivot table or a chart yet.</strong> Ones already in the file stay in the file.</li>
+        <li><strong>No sharing, no comments to other people.</strong> There is nothing to sign in to.</li>
+        <li><strong>Windows 7 and 8.1 do not work.</strong> Windows 10 version 1809 or newer, or Windows 11.</li>
+        <li><strong>It is a beta (0.3.0).</strong> Some parts still change. Keep a copy of important files.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="browser">
+    <div class="wrap">
+      <h2>Two ways to use it in a browser</h2>
+      <p class="sub">Same app, same engine. <strong>Online:</strong> press <em>Try now</em> and it opens in your tab, on any system, phones included. <strong>Offline:</strong> download the zip, unzip it, start it. Then it runs from your own folder and asks nobody for anything.</p>
+      <p class="note">The online copy asks the host for its files, so the host sees that visit. The downloaded copy asks nobody.</p>
+      <div class="steps">
+        <div class="step">
+          <h3>Unzip the file</h3>
+          <p>Right-click the zip, then <em>Extract All</em>. A path with spaces is fine.</p>
+        </div>
+        <div class="step">
+          <h3>Start it</h3>
+          <p>Windows: double-click <code>Start Ledge</code>. macOS or Linux: run <code>sh start-ledge.sh</code> in a terminal.</p>
+        </div>
+        <div class="step">
+          <h3>Use it offline</h3>
+          <p>It caches itself, so it opens again with no network. Closing the small window stops it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="needs">
+    <div class="wrap">
+      <h2>What it needs</h2>
+      <p class="sub">Almost any Windows computer made since 2018.</p>
+      <table>
+        <tr><th>System</th><td>64-bit Windows 10, version 1809 (October 2018) or newer, or Windows 11</td></tr>
+        <tr><th>WebView2</th><td>Already part of Windows 10 and 11. The installer adds it on an older build</td></tr>
+        <tr><th>Memory</th><td>2 GB works. 4 GB is comfortable</td></tr>
+        <tr><th>Disk</th><td>About 15 MB for the app, plus your files</td></tr>
+        <tr><th>Network</th><td>None. It opens, edits and saves with the network off</td></tr>
+        <tr><th>Account</th><td>None</td></tr>
+        <tr><th>In a browser</th><td>Any system with a modern browser: Windows, macOS, Linux, ChromeOS or a phone. The downloaded zip needs python3, node or php to start it</td></tr>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Ledge 0.3.0 beta — MIT licence. No telemetry in the app.</span>
+    <span>Built with AI help. A person set the goals and checked the result. <a href="https://github.com/ChaosCodify/Ledge">Source code on GitHub</a>.</span>
+  </div>
+</footer>
+
+</body>
+</html>

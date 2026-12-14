@@ -1,0 +1,67 @@
+name: Site and web build to Pages
+
+# Publishes two things to GitHub Pages on every push to main:
+#   /        the landing page, from `site/`
+#   /app/    the installable web version, from `dist-web`
+# The landing page's "Try now" links are relative (`./app/`), so they work on
+# the Pages address and on any other host that takes the same folder layout.
+# Turn on Pages in the repository settings, source "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'web-core -> target'
+
+      - run: npm ci
+      - run: npm run build:web
+
+      # One folder: the page at the top, the app under /app/.
+      # The launchers and the zip README belong in the download, not on the site.
+      - name: Join the page and the app
+        run: |
+          mkdir -p pages-out/app
+          cp -r site/. pages-out/
+          cp -r dist-web/. pages-out/app/
+          rm -f pages-out/app/README.txt pages-out/app/*.cmd pages-out/app/*.sh pages-out/app/*.ps1
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

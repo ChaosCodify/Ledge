@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Ledge">
+  <rect width="32" height="32" rx="7" fill="#2c6280"/>
+  <g fill="#f5efe1">
+    <rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.4"/>
+    <rect x="4.6" y="12.6" width="6.8" height="6.8" rx="1.4"/>
+    <rect x="4.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+    <rect x="12.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+    <rect x="20.6" y="20.6" width="6.8" height="6.8" rx="1.4"/>
+  </g>
+</svg>
