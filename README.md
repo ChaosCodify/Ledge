@@ -1,112 +1,120 @@
 # Ledge
 
-**Beta (0.3.0).** Not ready to be your only spreadsheet. It can lose or break a
-file. Use it on copies, and keep a copy of important work.
+A spreadsheet that lives on your computer, not in someone else's.
 
-- **Try it now:** https://chaoscodify.github.io/Ledge/app/ (no install)
-- **Download:** https://github.com/ChaosCodify/Ledge/releases/latest
-  (Windows installer, and the zip that runs offline from a folder)
-- **The landing page:** https://chaoscodify.github.io/Ledge/
+Ledge opens and saves real `.xlsx` files. Excel opens what it makes. There is no
+account to make, nothing is sent anywhere, and it keeps working with the network
+off. I started it because opening a simple sheet should not need a sign-in and a
+round trip to a server.
 
-A local-first, offline spreadsheet compatible with `.xlsx` files. Vanilla TS + Canvas
-frontend, Rust (Tauri v2) backend, reading/writing real `.xlsx` files. No
-telemetry, no accounts, no phone home.
+**It is a beta (0.3.0).** It can lose or break a file. Work on copies, and keep a
+backup of anything that matters.
 
-## How this was made
+## Get it
 
-Most of the code and text came from an AI coding tool. A person set the goals,
-chose what to keep, and tested the result on real files. AI makes mistakes, so
-treat the app as a beta: keep a copy of important work.
+- **Try it now**, no install: https://chaoscodify.github.io/Ledge/app/
+- **Download** (Windows installer, and a zip for any system):
+  https://github.com/ChaosCodify/Ledge/releases/latest
+- **The download page**, with screenshots and the honest list of limits:
+  https://chaoscodify.github.io/Ledge/
+- **Spare address**, for the day GitHub is down:
+  https://ledge-web-lg3wt5.freebuff.site/
 
-## Goal
+## What it is
 
-> I want to build an app that does **fully-offline `.xlsx` spreadsheet editing**
-> to solve **being locked out of your own data without a cloud/telemetry-heavy
-> app** for privacy-focused, offline-first users.
+One canvas draws the grid. Plain TypeScript runs the window. A Rust core does the
+real work: the workbook model, the formulas, and reading and writing `.xlsx`.
+
+The bits people ask about:
+
+- Formulas with Excel's error codes (`#NAME?`, `#DIV/0!`, that family).
+- Charts, comments, tables, drawings and a macro stay in the file when you save.
+- Undo and redo, autosave recovery, version history, and a compare of two files.
+- About 15 MB installed, and 2 GB of RAM is enough.
+- No GPU, no drivers, no fonts to fetch. A Windows 10 machine from 2018 is fine.
+
+It does not run macros, and you cannot build a pivot table or a chart yet. Those
+are the big two.
 
 ## What it needs
 
 | | |
 |---|---|
-| System | 64-bit Windows 10, version 1809 (October 2018) or newer, or Windows 11. Linux: a 64-bit desktop with WebKitGTK 4.1 |
-| WebView2 | Already part of Windows 10 (1803 and later) and Windows 11. The installer adds it on an older build |
-| Memory | 2 GB works. 4 GB is comfortable |
+| Windows | 64-bit Windows 10, version 1809 (October 2018) or newer, or Windows 11 |
+| WebView2 | Already on Windows 10 and 11. The installer adds it on an older build |
+| Linux | A 64-bit desktop with WebKitGTK 4.1 |
+| Memory | 2 GB works, 4 GB is comfortable |
 | Disk | About 15 MB for the app, plus your files |
 | Network | None. It opens, edits and saves with the network off |
-| Account | None |
 
-Windows 7 and 8.1 are **not** supported: Tauri dropped Windows 7 in 2.12
-(September 2026), and Microsoft no longer ships WebView2 for it.
+Windows 7 and 8.1 do not work. Tauri dropped Windows 7 in 2.12, and Microsoft no
+longer ships WebView2 for it.
 
-There is no GPU or driver requirement: the grid is one canvas, drawn with the
-plain 2D API that every Windows 10 machine has.
-
-## Quick start
+## Build it
 
 ```bash
-npm install          # frontend deps
-npm run tauri dev    # run the desktop app (Windows/Linux)
-npm run build        # type-check + bundle the frontend
+npm install          # frontend packages
+npm run tauri dev    # run the desktop app while you work on it
+npm run build        # type-check and bundle the frontend
 npm run tauri build  # installers for this computer
 
-npm run build:web    # the installable web version, into dist-web
-npm run preview:web  # try the web version at http://localhost:4173/
+npm run build:web    # the browser version, into dist-web
+npm run preview:web  # look at it on http://localhost:4173/
 ```
 
-## Build on Linux or macOS
+### On Linux or macOS
 
 ```bash
 bash scripts/build.sh          # the app for this computer
 bash scripts/build.sh --web    # and the browser zip
 bash scripts/build.sh --test   # run the Rust tests first
-bash scripts/build.sh --check  # only report tools and libraries
+bash scripts/build.sh --check  # only say what is installed
 ```
 
-The script checks the tools and the system libraries first, then builds. It
-names what is missing, with the command that installs it.
+The script looks at the tools and the system libraries before it starts, and
+tells you the command that installs anything missing.
 
-- **Linux:** an AppImage and a `.deb`, in `src-tauri/target/release/bundle/`.
-  The AppImage is one file: `chmod +x` it, then start it. It needs FUSE; without
-  FUSE, run it with `--appimage-extract-and-run`.
-- **macOS:** a `.app` and a `.dmg`, for the processor of the Mac that builds
-  them (Apple silicon or Intel).
+- **Linux** gives you an AppImage and a `.deb`. The AppImage is one file: `chmod
+  +x` it and run it. It needs FUSE; on a machine without FUSE, add
+  `--appimage-extract-and-run`.
+- **macOS** gives you a `.app` and a `.dmg`, built for the Mac doing the build
+  (Apple silicon or Intel).
 
-Windows is unchanged: `npm run tauri build`.
+Windows stays `npm run tauri build`.
 
-## The web version
+## Two ways to run it
 
-Ledge also runs in a browser, as an installable app that opens offline. It is
-the same frontend with the same Rust engine, compiled to WebAssembly. Serve the
-`dist-web` folder from any static host and install it from the browser.
-Details, limits and the file map: `docs/WEB.md`.
+**On Windows**, the installer puts Ledge under your user folder and gives you a
+Start menu entry. No administrator rights needed, and you can pick another folder.
 
-## Portable use
+**In a browser**, the same app and the same engine, compiled to WebAssembly. It
+installs like an app and opens with the network off. You can use the online copy
+above, or take the zip and run it from your own folder: nothing is fetched, and
+the download works with no host at all. Steps, limits and the file map are in
+[`docs/WEB.md`](docs/WEB.md).
 
-`npm run tauri build` also leaves a plain executable at
-`src-tauri/target/release/ledger.exe`. Copy it to a USB stick and run it there.
-It uses the WebView2 runtime that Windows 10 and 11 already have; it needs no
-installer and writes nothing outside its own folder except settings in your
-user profile.
+**From a USB stick**: `npm run tauri build` also leaves a plain `ledge.exe` in
+`src-tauri/target/release/`. Copy it anywhere and double-click it. It uses the
+WebView2 that Windows already has.
 
-The Rust backend lives in `src-tauri/`. Source map:
+## Where the code is
 
-- `src/grid/` — virtualized canvas grid (`Viewport`, `GridRenderer`, …)
-- `src/logger/` + `src/core/DebugShell.ts` — framework-agnostic logger + debug shell
-- `src-tauri/src/model/` — workbook / sheet / cell / undo-redo state
-- `src-tauri/src/formula/` — tokenizer, parser, dependency graph, function registry
-- `src-tauri/src/io/` — `.xlsx` reader/writer (umya-spreadsheet, calamine fallback),
-  `file_health.rs`, which reports the parts a file holds, and `keep_parts.rs`,
-  which puts charts, comments, tables and a macro back on save
-- `src/core/themes.ts` — theme files (JSON), see `docs/THEMES.md`
-- `web-core/` — the same model, formulas, `.xlsx` and keep-parts code as a
-  WebAssembly crate
-- `src/web/` — the browser stand-ins for Tauri (files, window, engine loader)
-- `docs/WEB.md` — the web build · `docs/FILE-FORMAT.md` — what a file holds
-- `docs/CHANGELOG.md` — what changed in each version
+- `src/grid/` — the canvas grid: viewport, renderer, selection, number formats
+- `src/logger/` and `src/core/DebugShell.ts` — the logger and the debug panel
+- `src-tauri/src/model/` — workbook, sheets, cells, undo and redo
+- `src-tauri/src/formula/` — tokens, parser, dependency graph, functions
+- `src-tauri/src/io/` — `.xlsx` reading and writing (umya-spreadsheet, calamine as
+  a fallback), `file_health.rs` for what a file holds, `keep_parts.rs` for putting
+  charts, comments, tables and a macro back on save
+- `web-core/` — the same model, formulas and file code as a WebAssembly crate
+- `src/web/` — what the browser needs instead of Tauri
+- `site/` — the download page
+- `docs/` — `WEB.md` for the browser build, `FILE-FORMAT.md` for what a file
+  holds, `THEMES.md` for theme files, `CHANGELOG.md` for what changed
 
-## Using the logger
+### The logger
 
-The logger is a framework-agnostic singleton — drop-in for any JS/TS stack.
+One logger, usable from anywhere, with no framework behind it.
 
 ```ts
 import { logger } from './logger/logger';
@@ -116,46 +124,38 @@ logger.warn('careful'), logger.success('saved'),
 logger.error('boom'), logger.user('Saved!');           // -> toast
 ```
 
-- `subscribe(cb)` to receive every entry (this drives the Debug Shell).
-- Keeps the last 2000 entries, newest last.
-- `toClipboard()` / `toText()` for a report.
-- Mirrors to the devtools console.
+It keeps the last 2000 entries, mirrors them to the devtools console, and
+`toClipboard()` or `toText()` gives you a report to paste. `subscribe(cb)` gets
+every new entry; that is what the debug panel listens to.
 
-### Debug Shell
-- Press **Ctrl+`** (backtick) or click wherever a Debug Shell toggle button appears.
-- Shows toast notifications for high-signal events, plus a filterable log panel
-  with Copy / Clear.
-
-## Pushing changes
-
-Uses `scripts/push.sh` (bash):
-
-```bash
-./scripts/push.sh "commit message"
-```
-
-It will `git init` if needed, stage everything, commit, and push to `origin main`.
-Run `./scripts/push.sh "your message"` with a real message (not default).
-
-## Roadmap & feedback
-- See `docs/BUILD-PLAN.md` for the phased build outline and the feature sign-off list.
-- See `docs/ROADMAP.md` for the SLC-driven build plan.
-- See `docs/FEEDBACK.md` for the F×Feasibility×Impact scoring backlog.
+Press **Ctrl+`** to open the debug panel: toasts, plus a log you can filter and
+copy.
 
 ## Publishing
 
-- `.github/workflows/release.yml` builds the Windows and Linux installers on a
-  `v*` tag, as a draft release. Signing keys are repository secrets; without
-  them the builds are unsigned.
-- `.github/workflows/pages.yml` publishes two things to GitHub Pages, in one
-  folder: the landing page from `site/` at `/`, and the web app from `dist-web`
-  at `/app/`. The launcher files are removed from the public copy, because they
-  belong in the zip. Turn Pages on in the repository settings, source "GitHub
-  Actions"; the first push to `main` then publishes
-  `https://chaoscodify.github.io/Ledge/`.
-- The landing page's buttons are relative: `./app/` for the online copy, and
-  `releases/latest` on GitHub for the downloads. A different host works without
-  edits when it keeps the same two-folder layout.
+- Tag `v0.3.0` (any `v*`) and `.github/workflows/release.yml` builds the Windows
+  and Linux packages as a draft release. Add the signing secrets and the Windows
+  build is signed; without them, Windows shows a SmartScreen warning.
+- Every push to `main` runs `.github/workflows/pages.yml`. It puts the download
+  page from `site/` at the repo's Pages address, and the web app from `dist-web`
+  at `/app/`. The launcher files are left out of the public copy; they belong in
+  the zip.
+- The page's buttons are relative, so the same folder works on GitHub Pages, on
+  Cloudflare, or in a folder on any server.
 
-## License / Transparency
-Open source, no telemetry, no analytics. Files stay on your machine.
+`scripts/push.sh "your message"` stages, commits and pushes in one go.
+
+## Licence
+
+MIT. Use it, change it, sell it, ship it inside something else. Keep the
+copyright line. It is not AGPL, so a changed copy does not have to publish its
+source. The full text is in [`LICENSE`](LICENSE).
+
+## How it was made
+
+I set the goals and tested it on my own files. Most of the code and the words
+came from an AI coding tool, in long sessions, with me choosing what to keep and
+what to throw out. AI makes mistakes, which is why this is a beta and why the
+"keep a copy" line is at the top instead of the bottom.
+
+No telemetry, no analytics, no accounts. Your files stay on your disk.
