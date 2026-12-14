@@ -4,6 +4,16 @@ All dates are local. Version numbers follow `major.minor.patch`; the app is at
 0.3.0 because it is complete enough to use every day, not because every Excel
 feature is in.
 
+## Unreleased — AGPL-3.0
+
+- **The licence is the GNU Affero General Public License, version 3.** It is a
+  copyleft licence: a changed copy, or a changed copy run as a service for other
+  people, must offer its source under the same terms. `LICENSE` holds the
+  official text, unmodified. `package.json` and both `Cargo.toml` files say
+  `AGPL-3.0-or-later`.
+- The download page, the release notes and this file say AGPL, not MIT. Nobody
+  has taken a copy yet, so nothing has to be undone.
+
 ## Unreleased — a build script for Linux and macOS
 
 - **`scripts/build.sh` builds the app on Linux and macOS.** It checks the tools
@@ -38,8 +48,9 @@ feature is in.
 - **Every download says it is made with AI help.** The landing page, the zip's
   `README.txt` and `README.md` say that most of the code and text came from an
   AI coding tool, that a person set the goals and tested the result, and that
-  AI makes mistakes. The MIT licence keeps the same rules for anyone who
-  changes the code.
+  AI makes mistakes. The AGPL keeps the same rules for anyone who changes the
+  code: a changed copy, or a changed copy run as a service, must share its
+  source.
 - **Every download says beta.** The welcome line, the landing page, the zip's
   `README.txt` and this file say it can lose or break a file.
 - **The web zip opens on Windows, macOS and Linux.** `Start Ledge.cmd` is still

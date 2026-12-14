@@ -42,4 +42,4 @@ Most of the code and text came from an AI coding tool. A person set the goals,
 chose what to keep, and tested the result. AI makes mistakes, so keep a copy of
 important work.
 
-Licence: MIT.
+Licence: GNU AGPL-3.0. Share a changed version, and you share its source.

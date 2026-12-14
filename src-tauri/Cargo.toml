@@ -3,6 +3,8 @@ name = "ledge"
 version = "0.3.0"
 description = "Local-First .xlsx-Compatible Spreadsheet App"
 authors = ["Nexus"]
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/ChaosCodify/Ledge"
 edition = "2021"
 
 [lib]

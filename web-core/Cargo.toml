@@ -4,6 +4,9 @@ version = "0.3.0"
 edition = "2021"
 description = "Ledge's engine for the browser: the same model, formulas and xlsx code"
 
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/ChaosCodify/Ledge"
+
 [lib]
 name = "ledger_web_core"
 crate-type = ["cdylib", "rlib"]

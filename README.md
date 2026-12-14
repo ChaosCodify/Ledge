@@ -147,9 +147,19 @@ copy.
 
 ## Licence
 
-MIT. Use it, change it, sell it, ship it inside something else. Keep the
-copyright line. It is not AGPL, so a changed copy does not have to publish its
-source. The full text is in [`LICENSE`](LICENSE).
+**GNU Affero General Public License, version 3 (AGPL-3.0).** Copyright 2026
+ChaosCodify. The full text is in [`LICENSE`](LICENSE).
+
+What that means in plain words:
+
+- You may run it, read it, change it, and give copies away.
+- If you share a changed version, or run one as a service that other people use,
+  you must let those people have its source, under this same licence.
+- You cannot take this code and close it.
+
+This is a copyleft licence on purpose. It keeps Ledge open, including when
+someone puts a version of it on a server. The source is this repository:
+https://github.com/ChaosCodify/Ledge
 
 ## How it was made
 
