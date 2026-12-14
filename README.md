@@ -33,6 +33,10 @@ The bits people ask about:
 
 - Formulas with Excel's error codes (`#NAME?`, `#DIV/0!`, that family).
 - Charts, comments, tables, drawings and a macro stay in the file when you save.
+- Insert a picture or a video on a cell. Double-click the video and it plays in a
+  panel. The file stays where it is, up to 120 MB.
+- Export the sheet as one HTML page that opens in any browser, values only, or as
+  CSV. Nothing to install to read it.
 - Undo and redo, autosave recovery, version history, and a compare of two files.
 - About 15 MB installed, and 2 GB of RAM is enough.
 - No GPU, no drivers, no fonts to fetch. A Windows 10 machine from 2018 is fine.
