@@ -1,0 +1,5 @@
+# The Sponsor button on the repository page. It reads these two lines, so the
+# button appears without any other setting. Ko-fi is a separate site: a gift
+# goes there, and Ledge never sees it.
+github: ChaosCodify
+ko_fi: chaoscodify

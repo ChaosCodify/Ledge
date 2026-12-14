@@ -2,6 +2,8 @@
 
 ![Ledge: spreadsheets that never call home](assets/brand/banner-1500x500.png)
 
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Tip%20the%20maker-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/chaoscodify)
+
 A spreadsheet that lives on your computer, not in someone else's.
 
 Ledge opens and saves real `.xlsx` files. Excel opens what it makes. There is no
@@ -146,6 +148,14 @@ copy.
   Cloudflare, or in a folder on any server.
 
 `scripts/push.sh "your message"` stages, commits and pushes in one go.
+
+## Support
+
+Ledge is free and stays free. If it saved you a subscription, you can
+[tip the maker on Ko-fi](https://ko-fi.com/chaoscodify), or use the Sponsor
+button on the repository page. The money pays for hosting, and one day for a
+code-signing certificate so Windows stops showing a warning. Ko-fi is a separate
+site: Ledge has no part in the payment and never sees it.
 
 ## Licence
 
