@@ -4,6 +4,20 @@ All dates are local. Version numbers follow `major.minor.patch`; the app is at
 0.3.0 because it is complete enough to use every day, not because every Excel
 feature is in.
 
+## Unreleased — a calmer theme change
+
+- **The theme change no longer hides the app.** The old one grew a filled circle
+  of the new colour out of the button and covered the window for 400 ms, under a
+  moving ring. Now one see-through band of the new colour crosses the window in
+  about 0.6 s: the middle is at most 36% opaque, the ends fade to nothing, and
+  the colours flip 0.15 s in, so the eye follows the band. The sheet, the
+  toolbar and the status line stay readable during the whole move.
+- The band is one element with a `linear-gradient`, removed after 0.84 s, so
+  nothing is left running when the app is idle. It uses plain `rgba()` stops, not
+  `color-mix()`, so an older WebView2 can still draw it.
+- People who ask their system for less motion still get the instant switch, with
+  no band at all.
+
 ## Unreleased — the beta release
 
 - **The app is called Ledge.** The old name, "Ledger", belongs to a hardware

@@ -53,6 +53,7 @@ import {
   themeToJson,
 } from './core/themes';
 import { SettingsStore, openSettingsDialog, AppSettings } from './core/settings';
+import { parseHex } from './grid/palette';
 
 interface SheetDataBackend {
   name: string;
@@ -1117,54 +1118,54 @@ class App {
       return;
     }
 
-    // A wave spreads out of the button; the theme flips while it covers the
-    // grid, then the wave fades. Two timers, then nothing is left running.
+    // A see-through band of the new colour crosses the window while the
+    // colours flip. It is mostly transparent, so the sheet and the chrome stay
+    // readable the whole time. One element, three timers, then nothing runs.
     this.themeWaving = true;
     const button = document.getElementById('theme-toggle') as HTMLElement;
     button.classList.add('pressed');
-    window.setTimeout(() => button.classList.remove('pressed'), 420);
+    window.setTimeout(() => button.classList.remove('pressed'), 300);
 
-    const rect = button.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const reach = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + 30;
     const palette = paletteFor(this.themeById(targetId));
+    const sweep = document.createElement('div');
+    sweep.className = 'theme-sweep';
+    sweep.style.backgroundImage = this.sweepGradient(palette.bg);
+    document.body.appendChild(sweep);
 
-    const makeCircle = (className: string, colour: string): HTMLDivElement => {
-      const circle = document.createElement('div');
-      circle.className = className;
-      circle.style.cssText =
-        `left:${x}px;top:${y}px;width:12px;height:12px;margin:-6px 0 0 -6px;` +
-        `background:${colour};color:${colour};transform:scale(1);`;
-      document.body.appendChild(circle);
-      return circle;
-    };
+    // Reading a layout number first keeps the start place, so the move always
+    // animates instead of jumping to the end.
+    void sweep.offsetWidth;
+    sweep.style.transform = 'translate3d(30%, 0, 0)';
 
-    const wave = makeCircle('theme-wave', palette.bg);
-    const ring = makeCircle('theme-ring', palette.selectionBorder);
-    ring.style.background = 'transparent';
-    // Grow past the far corner, so the flip happens under full cover.
-    const grow = (reach * 2.4) / 12;
-
-    // Reading a layout number forces the browser to see the small circle
-    // first, so the change to a big scale always animates.
-    void wave.offsetWidth;
-    wave.style.transform = `scale(${grow})`;
-    window.setTimeout(() => {
-      ring.style.transform = `scale(${grow})`;
-      ring.classList.add('fading');
-    }, 120);
-
+    // Flip the colours just after the band enters, so the eye follows the band
+    // and the change is not a hard cut.
     window.setTimeout(() => {
       this.applySettings(s);
       this.statusText.textContent = next === 'dark' ? 'Dark mode on' : 'Soft light mode on';
-      wave.classList.add('fading');
-      window.setTimeout(() => {
-        wave.remove();
-        ring.remove();
-        this.themeWaving = false;
-      }, 220);
-    }, 400);
+    }, 150);
+
+    window.setTimeout(() => sweep.classList.add('fading'), 560);
+    window.setTimeout(() => {
+      sweep.remove();
+      this.themeWaving = false;
+    }, 840);
+  }
+
+  /**
+   * A diagonal band of one colour, see-through at both ends.
+   *
+   * The alpha stops keep the middle soft, so a person reads the sheet through
+   * the band. No `color-mix` or other new CSS: the numbers are plain rgba()
+   * text, which every WebView2 build this app supports can draw.
+   */
+  private sweepGradient(hex: string): string {
+    const rgb = parseHex(hex) ?? [30, 30, 36];
+    const stop = (alpha: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+    return (
+      'linear-gradient(112deg,' +
+      ` ${stop(0)} 0%, ${stop(0)} 22%, ${stop(0.36)} 40%,` +
+      ` ${stop(0.16)} 54%, ${stop(0)} 74%, ${stop(0)} 100%)`
+    );
   }
 
   private applySettings(s: AppSettings) {

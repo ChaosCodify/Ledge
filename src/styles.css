@@ -594,35 +594,25 @@ canvas#grid-canvas {
 .theme-toggle svg { display: none; transition: transform 0.28s ease; }
 html:not([data-theme='dark']) .theme-toggle .icon-moon { display: block; }
 [data-theme='dark'] .theme-toggle .icon-sun { display: block; }
-.theme-toggle.pressed svg { transform: rotate(-25deg) scale(1.15); }
+.theme-toggle.pressed svg { transform: rotate(-12deg) scale(1.06); }
 
-/* Wave that spreads out of the button when the theme changes.
-   It is one growing circle plus a slower ring, both removed when done,
-   so nothing is left to tax the CPU when idle. */
-.theme-wave,
-.theme-ring {
+/* Band that crosses the window when the theme changes.
+   It is see-through on purpose: the sheet and the chrome stay readable while
+   the colours flip under it. One element, removed when done, so nothing is
+   left to tax the CPU when idle. The gradient itself is set in main.ts, from
+   the colour of the theme that is coming in. */
+.theme-sweep {
   position: fixed;
+  inset: -10%;
   z-index: 2500;
-  border-radius: 50%;
   pointer-events: none;
-  transform: scale(1);
+  transform: translate3d(-30%, 0, 0);
+  transition: transform 620ms cubic-bezier(0.33, 0.1, 0.3, 1), opacity 260ms ease-out;
   will-change: transform, opacity;
 }
-.theme-wave {
-  /* Small blur: the scale multiplies it, so 0.5px gives a soft edge on screen. */
-  filter: blur(0.5px);
-  transition: transform 380ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 200ms ease-out;
-}
-.theme-ring {
-  border: 2px solid currentColor;
-  opacity: 0.55;
-  transition: transform 520ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 380ms ease-out;
-}
-.theme-wave.fading,
-.theme-ring.fading { opacity: 0; }
+.theme-sweep.fading { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .theme-wave,
-  .theme-ring { display: none; }
+  .theme-sweep { display: none; }
 }
 
 /* ================= Format toolbar ================= */
