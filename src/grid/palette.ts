@@ -18,7 +18,7 @@ export interface ThemePalette {
   bgImage?: string;
 }
 
-export function parseHex(hex: string): [number, number, number] | null {
+function parseHex(hex: string): [number, number, number] | null {
   let value = hex.trim().replace(/^#/, '');
   if (value.length === 8) value = value.slice(2); // AARRGGBB
   if (value.length === 3) value = value.split('').map((ch) => ch + ch).join('');

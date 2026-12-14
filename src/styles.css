@@ -596,23 +596,21 @@ html:not([data-theme='dark']) .theme-toggle .icon-moon { display: block; }
 [data-theme='dark'] .theme-toggle .icon-sun { display: block; }
 .theme-toggle.pressed svg { transform: rotate(-12deg) scale(1.06); }
 
-/* Band that crosses the window when the theme changes.
-   It is see-through on purpose: the sheet and the chrome stay readable while
-   the colours flip under it. One element, removed when done, so nothing is
-   left to tax the CPU when idle. The gradient itself is set in main.ts, from
-   the colour of the theme that is coming in. */
-.theme-sweep {
-  position: fixed;
-  inset: -10%;
-  z-index: 2500;
-  pointer-events: none;
-  transform: translate3d(-30%, 0, 0);
-  transition: transform 620ms cubic-bezier(0.33, 0.1, 0.3, 1), opacity 260ms ease-out;
-  will-change: transform, opacity;
+/* Colours fade. Nothing moves and nothing covers the sheet.
+   `theme-fade` sits on <html> for 0.3 s around the click, so the chrome
+   colours travel from the old values to the new ones instead of jumping. The
+   class is gone as soon as the fade ends, so buttons keep their own quick
+   hover effect the rest of the time. */
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+  transition: background-color 0.3s ease, color 0.3s ease,
+    border-color 0.3s ease, fill 0.3s ease !important;
 }
-.theme-sweep.fading { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .theme-sweep { display: none; }
+  html.theme-fade *,
+  html.theme-fade *::before,
+  html.theme-fade *::after { transition: none !important; }
 }
 
 /* ================= Format toolbar ================= */

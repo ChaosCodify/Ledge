@@ -53,7 +53,6 @@ import {
   themeToJson,
 } from './core/themes';
 import { SettingsStore, openSettingsDialog, AppSettings } from './core/settings';
-import { parseHex } from './grid/palette';
 
 interface SheetDataBackend {
   name: string;
@@ -1109,63 +1108,40 @@ class App {
     const next: 'light' | 'dark' = current.base === 'dark' ? 'light' : 'dark';
     const targetId = next === 'dark' ? THEME_ID_DARK : THEME_ID_LIGHT;
     const s = { ...this.settingsStore.value, theme: next, themeId: targetId };
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     this.settingsStore.save(s);
-    if (calm || !document.getElementById('theme-toggle')) {
+    // A window without the toggle button has nothing to fade. Reduced motion is
+    // handled in the stylesheet, which turns the transition off, so this path
+    // stays the same for everyone.
+    if (!document.getElementById('theme-toggle')) {
       this.applySettings(s);
       this.statusText.textContent = next === 'dark' ? 'Dark mode on' : 'Soft light mode on';
       return;
     }
 
-    // A see-through band of the new colour crosses the window while the
-    // colours flip. It is mostly transparent, so the sheet and the chrome stay
-    // readable the whole time. One element, three timers, then nothing runs.
+    // The sheet does not change: light and dark both paint it the same pale
+    // grey, so there is nothing to draw over the cells. What changes is the
+    // chrome, so its colours fade from the old values to the new ones. One
+    // class for 0.3 s, then the page is back to its normal speed.
     this.themeWaving = true;
     const button = document.getElementById('theme-toggle') as HTMLElement;
     button.classList.add('pressed');
     window.setTimeout(() => button.classList.remove('pressed'), 300);
 
-    const palette = paletteFor(this.themeById(targetId));
-    const sweep = document.createElement('div');
-    sweep.className = 'theme-sweep';
-    sweep.style.backgroundImage = this.sweepGradient(palette.bg);
-    document.body.appendChild(sweep);
+    const root = document.documentElement;
+    root.classList.add('theme-fade');
 
-    // Reading a layout number first keeps the start place, so the move always
-    // animates instead of jumping to the end.
-    void sweep.offsetWidth;
-    sweep.style.transform = 'translate3d(30%, 0, 0)';
-
-    // Flip the colours just after the band enters, so the eye follows the band
-    // and the change is not a hard cut.
+    // The next frame flips the colours, so the browser already has the
+    // transition in place and fades them instead of jumping.
     window.setTimeout(() => {
       this.applySettings(s);
       this.statusText.textContent = next === 'dark' ? 'Dark mode on' : 'Soft light mode on';
-    }, 150);
+    }, 16);
 
-    window.setTimeout(() => sweep.classList.add('fading'), 560);
     window.setTimeout(() => {
-      sweep.remove();
+      root.classList.remove('theme-fade');
       this.themeWaving = false;
-    }, 840);
-  }
-
-  /**
-   * A diagonal band of one colour, see-through at both ends.
-   *
-   * The alpha stops keep the middle soft, so a person reads the sheet through
-   * the band. No `color-mix` or other new CSS: the numbers are plain rgba()
-   * text, which every WebView2 build this app supports can draw.
-   */
-  private sweepGradient(hex: string): string {
-    const rgb = parseHex(hex) ?? [30, 30, 36];
-    const stop = (alpha: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
-    return (
-      'linear-gradient(112deg,' +
-      ` ${stop(0)} 0%, ${stop(0)} 22%, ${stop(0.36)} 40%,` +
-      ` ${stop(0.16)} 54%, ${stop(0)} 74%, ${stop(0)} 100%)`
-    );
+    }, 340);
   }
 
   private applySettings(s: AppSettings) {

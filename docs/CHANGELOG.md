@@ -8,15 +8,17 @@ feature is in.
 
 - **The theme change no longer hides the app.** The old one grew a filled circle
   of the new colour out of the button and covered the window for 400 ms, under a
-  moving ring. Now one see-through band of the new colour crosses the window in
-  about 0.6 s: the middle is at most 36% opaque, the ends fade to nothing, and
-  the colours flip 0.15 s in, so the eye follows the band. The sheet, the
-  toolbar and the status line stay readable during the whole move.
-- The band is one element with a `linear-gradient`, removed after 0.84 s, so
-  nothing is left running when the app is idle. It uses plain `rgba()` stops, not
-  `color-mix()`, so an older WebView2 can still draw it.
-- People who ask their system for less motion still get the instant switch, with
-  no band at all.
+  moving ring. Nothing is drawn over the sheet now: the chrome colours fade from
+  the old ones to the new ones in 0.3 s.
+- The sheet itself does not change. Light and dark both paint the cells the same
+  pale grey (`#e0e0e0`), so the grid, the numbers and the fills stay exactly as
+  they were. Only the bars, the tabs, the menus and the status line change
+  colour, and they fade instead of jumping.
+- The fade is one class on `<html>` for 0.34 s, then removed, so buttons keep
+  their quick hover effect the rest of the time. Nothing is left running when
+  the app is idle.
+- People who ask their system for less motion still get the instant switch. The
+  stylesheet turns the transition off; the code path is the same.
 
 ## Unreleased — the beta release
 
