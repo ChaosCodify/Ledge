@@ -279,6 +279,50 @@
   <!-- Only filled while printing: the sheet as a paper-sized table. -->
   <div id="print-root" aria-hidden="true"></div>
 
+  <script>
+    // A page can open in the second when a new build is being published: the
+    // HTML is new, its stylesheet is not there yet, and the app shows as plain
+    // unstyled text. One reload fixes that, because the new address skips both
+    // the browser cache and the offline worker. The flag in sessionStorage
+    // stops a reload loop when the file is really gone.
+    (function () {
+      var key = 'ledge.css-reload';
+      window.addEventListener('load', function () {
+        // `--bg-dark` only exists in styles.css. A taskbar-coloured page has
+        // it, an unstyled one does not. `link.sheet` is not enough: Chromium
+        // keeps a sheet object even when the file came back 404.
+        var root = document.documentElement;
+        var applied = getComputedStyle(root).getPropertyValue('--bg-dark').trim();
+        if (applied) {
+          try { sessionStorage.removeItem(key); } catch (e) { /* blocked */ }
+          return;
+        }
+        try {
+          if (sessionStorage.getItem(key)) {
+            // Still no styles after the reload: the file is really gone. Say so
+            // in plain words, with its own inline styles, because the page has
+            // no stylesheet to look good with.
+            var note = document.createElement('div');
+            note.setAttribute('style', 'font:16px/1.5 Segoe UI,system-ui,sans-serif;' +
+              'background:#f5efe1;color:#17262e;border-bottom:1px solid #e4dbc9;' +
+              'padding:14px 18px;position:fixed;top:0;left:0;right:0;z-index:99999');
+            note.textContent = 'Ledge could not load its stylesheet. Check your ' +
+              'connection, then reload the page.';
+            var again = document.createElement('button');
+            again.textContent = 'Reload';
+            again.setAttribute('style', 'margin-left:10px;font:inherit;padding:2px 10px;' +
+              'border:1px solid #2c6280;border-radius:6px;background:#2c6280;color:#fff;cursor:pointer');
+            again.onclick = function () { location.reload(); };
+            note.appendChild(again);
+            document.body.insertBefore(note, document.body.firstChild);
+            return;
+          }
+          sessionStorage.setItem(key, '1');
+        } catch (e) { return; }
+        location.replace(location.pathname + '?v=' + Date.now());
+      });
+    })();
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
