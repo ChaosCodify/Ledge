@@ -28,6 +28,9 @@ Every site in the family uses this: same colours, same card grid, same
 - Every download button says the file size.
 - Structure is fixed: the blocks, the order and the words. The colours are not.
   Use the app's own default theme, so the page and the program look like one thing.
+- Use the app's own icon file for the header mark and the tab icon. Do not draw
+  a new logo for the page. Slipstream: `docs/brand/icon.png`. SH.MD:
+  `src-tauri/icons/icon-512.png`.
 - No stock pictures, no fake screenshots, no invented quotes.
 ## The colours come from the app
 
