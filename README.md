@@ -53,6 +53,26 @@ npm run build:web    # the installable web version, into dist-web
 npm run preview:web  # try the web version at http://localhost:4173/
 ```
 
+## Build on Linux or macOS
+
+```bash
+bash scripts/build.sh          # the app for this computer
+bash scripts/build.sh --web    # and the browser zip
+bash scripts/build.sh --test   # run the Rust tests first
+bash scripts/build.sh --check  # only report tools and libraries
+```
+
+The script checks the tools and the system libraries first, then builds. It
+names what is missing, with the command that installs it.
+
+- **Linux:** an AppImage and a `.deb`, in `src-tauri/target/release/bundle/`.
+  The AppImage is one file: `chmod +x` it, then start it. It needs FUSE; without
+  FUSE, run it with `--appimage-extract-and-run`.
+- **macOS:** a `.app` and a `.dmg`, for the processor of the Mac that builds
+  them (Apple silicon or Intel).
+
+Windows is unchanged: `npm run tauri build`.
+
 ## The web version
 
 Ledge also runs in a browser, as an installable app that opens offline. It is

@@ -4,6 +4,15 @@ All dates are local. Version numbers follow `major.minor.patch`; the app is at
 0.3.0 because it is complete enough to use every day, not because every Excel
 feature is in.
 
+## Unreleased — a build script for Linux and macOS
+
+- **`scripts/build.sh` builds the app on Linux and macOS.** It checks the tools
+  and the system libraries first, names the one that is missing, and prints the
+  command that installs it. On Linux it builds an **AppImage** and a `.deb`; on
+  macOS a `.app` and a `.dmg`. `--test` runs the Rust tests first, `--web` also
+  makes the browser zip, `--check` only reports what is on the computer. Windows
+  keeps `npm run tauri build`.
+
 ## Unreleased — a calmer theme change
 
 - **The theme change no longer hides the app.** The old one grew a filled circle
