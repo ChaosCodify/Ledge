@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{{NAME}} — {{SHORT SAY WHAT IT IS}}</title>
+<meta name="description" content="{{ONE SENTENCE. What it is, who it is for, and the reason to trust it.}}" />
+<meta name="theme-color" content="#2c6280" />
+<link rel="icon" href="./img/icon.png" sizes="any" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="{{NAME}}" />
+<meta property="og:url" content="https://chaoscodify.github.io/{{REPO}}/" />
+<meta property="og:title" content="{{NAME}} — {{SHORT}}" />
+<meta property="og:description" content="{{ONE SENTENCE FOR LINKS.}}" />
+<meta property="og:image" content="https://chaoscodify.github.io/{{REPO}}/img/card-1280x640.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1280" />
+<meta property="og:image:height" content="640" />
+<meta property="og:image:alt" content="{{WHAT THE CARD SHOWS}}" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="{{NAME}} — {{SHORT}}" />
+<meta name="twitter:description" content="{{ONE SENTENCE FOR LINKS.}}" />
+<meta name="twitter:image" content="https://chaoscodify.github.io/{{REPO}}/img/card-1280x640.png" />
+<style>
+  /* The family palette. Keep these values the same in every site. */
+  :root {
+    --ink: #17262e;
+    --teal: #2c6280;
+    --teal-dark: #234f68;
+    --cream: #f5efe1;
+    --paper: #fbf8f1;
+    --card: #ffffff;
+    --muted: #5b6f7a;
+    --line: #e4dbc9;
+    --radius: 14px;
+    --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Consolas", "SF Mono", "Menlo", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: var(--font); color: var(--ink); background: var(--paper); line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  a { color: var(--teal); }
+  .wrap { width: min(1080px, calc(100% - 40px)); margin: 0 auto; }
+
+  /* One layout, in order: header, hero, cards, honest list, needs, footer. */
+
+  .tip {
+    display: inline-flex; align-items: center; gap: 8px;
+    margin: 2px 0 18px; padding: 9px 16px;
+    border-radius: 999px; background: var(--card);
+    border: 1px solid var(--line); color: var(--teal);
+    font-size: 15px; font-weight: 600; text-decoration: none;
+  }
+  .tip:hover { background: var(--cream); border-color: #d8cdb6; }
+  .tip svg { flex: none; display: block; }
+
+  header { position: sticky; top: 0; z-index: 10; background: rgba(251, 248, 241, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; gap: 12px; min-height: 62px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; letter-spacing: -0.2px; color: var(--ink); text-decoration: none; }
+  .brand svg { display: block; border-radius: 7px; }
+  nav { margin-left: auto; display: flex; gap: 22px; font-size: 15px; align-items: center; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--teal); }
+  nav a.top-try { background: var(--teal); color: #fff; font-weight: 600; padding: 7px 15px; border-radius: 8px; }
+  nav a.top-try:hover { background: var(--teal-dark); color: #fff; }
+
+  .hero { padding: 66px 0 40px; }
+  .hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; }
+  h1 { font-size: clamp(30px, 4.4vw, 50px); line-height: 1.08; letter-spacing: -1.2px; margin: 0 0 18px; font-weight: 800; }
+  h1 span { color: var(--teal); }
+  .lede { font-size: 18px; color: var(--muted); margin: 0 0 28px; max-width: 30em; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; flex-direction: column; gap: 1px; padding: 13px 22px; border-radius: 10px; text-decoration: none; font-weight: 600; font-size: 16px; border: 1px solid transparent; transition: transform .08s ease, background .15s ease; }
+  .btn small { font-weight: 400; font-size: 12.5px; opacity: .85; }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-main { background: var(--teal); color: #fff; }
+  .btn-main:hover { background: var(--teal-dark); }
+  .btn-alt { background: var(--card); color: var(--ink); border-color: var(--line); }
+  .btn-alt:hover { border-color: var(--teal); }
+  .note { margin: 18px 0 0; font-size: 13.5px; color: var(--muted); }
+  .pill { display: inline-block; margin: 0 0 14px; padding: 4px 12px; border-radius: 999px; background: var(--cream); border: 1px solid var(--line); color: var(--teal); font-size: 13px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+
+  .shot { margin: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--card); box-shadow: 0 14px 34px rgba(23, 38, 46, .12); }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  section { padding: 54px 0; }
+  section + section { border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(22px, 2.6vw, 29px); margin: 0 0 8px; letter-spacing: -0.5px; }
+  .sub { color: var(--muted); margin: 0 0 28px; max-width: 44em; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 20px 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; font-size: 14.5px; color: var(--muted); }
+
+  /* Big numbers, for a product whose selling point is its size. */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .stat b { display: block; font-size: 26px; letter-spacing: -0.6px; }
+  .stat span { font-size: 13.5px; color: var(--muted); }
+
+  .honest { background: var(--cream); border-radius: var(--radius); padding: 30px 32px; }
+  .honest h2 { margin-bottom: 14px; }
+  .honest ul { margin: 0; padding-left: 20px; color: #43555f; }
+  .honest li { margin: 7px 0; }
+
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .gallery figure { margin: 0; }
+  .gallery img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .gallery figcaption { font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+
+  code { font-family: var(--mono); font-size: 13px; background: var(--cream); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { width: 34%; font-weight: 600; color: var(--muted); }
+
+  footer { border-top: 1px solid var(--line); padding: 26px 0 40px; font-size: 14px; color: var(--muted); }
+  footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; }
+
+  @media (max-width: 820px) {
+    .hero { padding-top: 40px; }
+    .hero .wrap { grid-template-columns: 1fr; gap: 30px; }
+    .shot { order: -1; }
+    .cards, .stats, .gallery { grid-template-columns: 1fr; }
+    nav { gap: 16px; font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 1. Header. Same on every site: brand mark, four links, one button. -->
+<header>
+  <div class="wrap">
+    <a class="brand" href="./">
+      <!-- Put a 26x26 SVG mark here. A rounded square plus one simple shape. -->
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#2c6280"/>
+        <circle cx="16" cy="16" r="7" fill="#f5efe1"/>
+      </svg>
+      {{NAME}}
+    </a>
+    <nav>
+      <a href="#what">What you get</a>
+      <a href="#limits">Limits</a>
+      <a href="#needs">Needs</a>
+      <a class="top-try" href="{{LINK TO DOWNLOAD OR TRY}}">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- 2. Hero. One promise, two buttons, the small print under them. -->
+  <div class="hero" id="download">
+    <div class="wrap">
+      <div>
+        <p class="pill">{{VERSION AND SYSTEM, e.g. Version 1.0.0 — Windows 10 and 11}}</p>
+        <h1>{{PLAIN PROMISE.}} <span>{{THE PART THAT MAKES IT DIFFERENT.}}</span></h1>
+        <p class="lede">
+          {{THREE SHORT SENTENCES. What it does. What it does not do. Why that matters.}}
+        </p>
+        <div class="buttons">
+          <a class="btn btn-main" href="{{MAIN DOWNLOAD}}">
+            {{Download for Windows}}
+            <small>{{FILE NAME · SIZE}}</small>
+          </a>
+          <a class="btn btn-alt" href="{{SECOND CHOICE}}">
+            {{Other files}}
+            <small>{{WHAT ELSE, WITH SIZES}}</small>
+          </a>
+        </div>
+        <a class="tip" href="https://ko-fi.com/chaoscodify" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="#ff5e5b" aria-hidden="true"><path d="M12 21s-7.5-4.7-9.3-9A5.4 5.4 0 0 1 12 6.6 5.4 5.4 0 0 1 21.3 12C19.5 16.3 12 21 12 21z"/></svg>
+          Tip the maker on Ko-fi
+        </a>
+        <p class="note">{{WHERE SETTINGS GO, OR WHAT THE PORTABLE FILE DOES}}</p>
+        <p class="note">{{LICENCE, AND A LINK TO THE SOURCE}}</p>
+        <p class="note"><strong>Made with AI help.</strong> A person set the goals and tested the result. Keep a copy of work you care about.</p>
+      </div>
+      <figure class="shot">
+        <img src="./img/app.png" alt="{{WHAT THE PICTURE SHOWS}}" width="{{W}}" height="{{H}}" />
+      </figure>
+    </div>
+  </div>
+
+  <!-- 3. Cards. Six, in two rows of three. Each one is a fact, not a slogan. -->
+  <section id="what">
+    <div class="wrap">
+      <h2>What you get</h2>
+      <p class="sub">{{ONE LINE THAT SETS THE TONE OF THE LIST.}}</p>
+      <div class="cards">
+        <div class="card"><h3>{{FACT}}</h3><p>{{ONE OR TWO SENTENCES, WITH A NUMBER IF YOU HAVE ONE.}}</p></div>
+        <div class="card"><h3>{{FACT}}</h3><p>{{...}}</p></div>
+        <div class="card"><h3>{{FACT}}</h3><p>{{...}}</p></div>
+        <div class="card"><h3>{{FACT}}</h3><p>{{...}}</p></div>
+        <div class="card"><h3>{{FACT}}</h3><p>{{...}}</p></div>
+        <div class="card"><h3>{{FACT}}</h3><p>{{...}}</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Optional: big numbers instead of a screenshot, for size or speed. -->
+  <section id="numbers">
+    <div class="wrap">
+      <h2>{{HEADLINE FOR THE NUMBERS}}</h2>
+      <p class="sub">{{WHERE THE NUMBERS COME FROM, SO THEY CAN BE CHECKED.}}</p>
+      <div class="stats">
+        <div class="stat"><b>{{94 kB}}</b><span>{{the whole interface}}</span></div>
+        <div class="stat"><b>{{3.3 MB}}</b><span>{{the portable exe}}</span></div>
+        <div class="stat"><b>{{0}}</b><span>{{network calls}}</span></div>
+        <div class="stat"><b>{{instant}}</b><span>{{time to first keystroke}}</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. The honest list. Every product has one. This is the section people trust. -->
+  <section id="limits">
+    <div class="wrap honest">
+      <h2>The honest list</h2>
+      <ul>
+        <li><strong>{{WHAT DOES NOT WORK.}}</strong> {{FIVE WORDS ON WHY, OR WHAT IT MEANS.}}</li>
+        <li><strong>{{WHO IT IS NOT FOR.}}</strong> {{...}}</li>
+        <li><strong>{{THE ONE THING THAT CAN LOSE DATA OR ANNOY.}}</strong> {{...}}</li>
+        <li><strong>{{THE ROUGH EDGE OF THIS VERSION.}}</strong> {{...}}</li>
+        <li><strong>{{SYSTEM THAT DOES NOT WORK.}}</strong> {{WHAT DOES.}}</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 6. Needs, as a table. Short answers only. -->
+  <section id="needs">
+    <div class="wrap">
+      <h2>What it needs</h2>
+      <p class="sub">{{ONE LINE.}}</p>
+      <table>
+        <tr><th>System</th><td>{{...}}</td></tr>
+        <tr><th>Disk</th><td>{{...}}</td></tr>
+        <tr><th>Memory</th><td>{{...}}</td></tr>
+        <tr><th>Network</th><td>{{...}}</td></tr>
+        <tr><th>Account</th><td>{{...}}</td></tr>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>{{NAME}} {{VERSION}} — {{LICENCE}}. No telemetry in the app.</span>
+    <span>Built with AI help. A person set the goals and checked the result. <a href="https://github.com/ChaosCodify/{{REPO}}">Source code on GitHub</a> · <a href="https://ko-fi.com/chaoscodify">Tip on Ko-fi</a>.</span>
+  </div>
+</footer>
+
+</body>
+</html>
