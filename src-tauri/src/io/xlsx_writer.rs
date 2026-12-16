@@ -160,5 +160,10 @@ pub fn save_workbook_to_bytes(workbook: &Workbook) -> Result<Vec<u8>, String> {
 
     let mut out: Vec<u8> = Vec::new();
     writer::xlsx::write_writer(&book, &mut out).map_err(|e| e.to_string())?;
-    Ok(out)
+    // Colour rules go into the sheet XML and their styles into `styles.xml`.
+    let out = crate::io::color_rules::write_rules(out, &workbook.sheets)?;
+    // The filter and its rules go into the sheet XML too.
+    let out = crate::io::filter::write_filter(out, &workbook.sheets)?;
+    // Input checks go in at their schema place, after the colour rules.
+    crate::io::validation::write_validations(out, &workbook.sheets)
 }

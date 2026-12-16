@@ -194,6 +194,12 @@ pub fn load_workbook_from_bytes(bytes: &[u8], label: &str) -> Result<Workbook, S
         }
 
         if !workbook.sheets.is_empty() {
+            // Colour rules live in the sheet XML and in `styles.xml`; read them
+            // from the original bytes so they can be shown and written back.
+            crate::io::color_rules::read_rules(bytes, &mut workbook.sheets);
+            crate::io::filter::read_filter(bytes, &mut workbook.sheets);
+            crate::io::validation::read_validations(bytes, &mut workbook.sheets);
+            crate::io::comments::read_comments(bytes, &mut workbook.sheets);
             return Ok(workbook);
         }
     }

@@ -1,4 +1,5 @@
 // App settings: persisted to localStorage and applied live to the viewport/chrome.
+import { invoke } from '@tauri-apps/api/core';
 export interface AppSettings {
   rowHeight: number;
   colWidth: number;
@@ -220,6 +221,22 @@ export function openSettingsDialog(
   actions.append(cancelBtn, applyBtn);
   // The title goes first: the rows were built before it.
   box.prepend(title);
+  const support = document.createElement('p');
+  support.className = 'settings-support';
+  support.append('Free, offline, no ads. ');
+  const tip = document.createElement('a');
+  tip.href = 'https://ko-fi.com/chaoscodify';
+  tip.target = '_blank';
+  tip.rel = 'noopener noreferrer';
+  tip.textContent = 'Buy me a coffee';
+  tip.addEventListener('click', (e) => {
+    e.preventDefault();
+    void invoke('open_path_external', { path: tip.href }).catch(() => {
+      window.open(tip.href, '_blank', 'noopener');
+    });
+  });
+  support.appendChild(tip);
+  box.appendChild(support);
   box.appendChild(actions);
   overlay.appendChild(box);
   document.body.appendChild(overlay);

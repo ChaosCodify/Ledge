@@ -102,9 +102,12 @@ tools/make_icon.py         draws app-icon.png, then `npx tauri icon app-icon.png
 
 ### Budget (measured every phase)
 
-- Frontend: **≤ 60 KB gzip JS**, **≤ 8 KB gzip CSS**.
-- Current: **54.0 KB gzip JS, 5.2 KB gzip CSS** (about 6 KB of JS headroom).
-  The browser build is 51.9 KB gzip JS plus a 4.2 MB WebAssembly engine.
+- Frontend: **≤ 64 KB gzip JS**, **≤ 8 KB gzip CSS** (the owner raised the JS
+  cap from 60 KB on 2026-12-15 for Phase 17).
+- Current: **63.94 KB gzip JS (+1.23 KB lazy chunk), 5.86 KB gzip CSS** (only
+  0.06 KB of JS headroom; measured after the 2026-12-16 fixes and log
+  trimming, both builds minified with terser). The browser build is 61.43 KB
+  gzip JS, 5.83 KB gzip CSS plus a 4617 kB WebAssembly engine.
 - No UI framework, no icon packs, no web fonts, no animation libraries.
 - Keep Rust dependencies few: WebView2 is the heavy part; keep our own part tiny.
 
@@ -129,7 +132,14 @@ tools/make_icon.py         draws app-icon.png, then `npx tauri icon app-icon.png
 - Paste Special: values, formats, transposed. Copy with styles both ways.
 - Fill handle: numbers, text+number, dates, day and month lists, formulas shift.
 - Ctrl+D fill down, Ctrl+R fill right. Alt+Enter line break with wrap on.
-- Hide/unhide rows and columns (view only, not saved in the file).
+- Hide/unhide rows and columns (view only, not saved in the file). Sheet >
+  Unhide Rows / Unhide Columns shows the rows or columns hidden by hand inside
+  the selection; select across them first. Shift+click on a row or column
+  header extends the selection; hand-hidden rows and columns move with the
+  data on insert/delete (2026-12-16).
+- F4 flips the `$` locks on the reference at the cursor while editing a cell
+  or the formula bar (A1 → $A$1 → A$1 → $A1 → A1). F4 repeat-last-action is
+  not built.
 - Find & Replace panel (Ctrl+F).
 
 **Formats and formulas**
@@ -143,10 +153,14 @@ tools/make_icon.py         draws app-icon.png, then `npx tauri icon app-icon.png
 - Date serials use the 1899-12-30 base, like Excel.
 
 **Data tools**
-- Sort by the active column, A→Z / Z→A, header detection, one undo step.
+- Sort by the active column, A→Z / Z→A, or Data > Sort… with up to five keys
+  in order (A to Z, Z to A, fill or text colour on top, custom list), header
+  detection, one undo step.
 - Remove duplicate rows, one undo step.
 - Text to Columns on comma, tab, semicolon or space.
-- Filter rows by the active cell's value (hides the rest, header stays).
+- Filter (Phase 18): ▼ on each header; tick values, text contains, greater or
+  less than, top N; Clear Filter shows every row again; state saved in the
+  file as `autoFilter`.
 
 **App shell**
 - First run shows a small sample sheet with live formulas, a sum and one status
@@ -189,14 +203,28 @@ Read this before you promise anything.
    **Not proven yet:** the real-file test set (12 files made in Excel, list in
    `docs/PHASE-12B-INPLACE.md`). Until it runs on the owner's PC, treat "Excel
    opens it with no repair prompt" as unverified.
-3. **Sort and Remove Duplicates** move text and format. A formula inside the
-   moved block keeps its old address; Excel would rewrite references.
-4. **Filter** compares one exact value, has no dropdown, and its state is not
-   saved in the file. Hidden rows/columns are also not saved in the file.
-5. **No charts, no pivot tables, no conditional formatting, no data validation,
-   no comments can be made or edited yet.** A save keeps the ones a file
-   already holds; the app cannot create one. These are the biggest Excel gaps.
-6. **No cross-sheet references** (`Sheet2!A1`) and no array spill.
+3. **Sort and Remove Duplicates** move text and format, and a moved formula
+   shifts its relative row references by the distance it moved (fixed
+   2026-12-15). A formula outside the selected block keeps its addresses.
+4. **Filter** (Phase 18, 2026-12-15) has a ▼ on each header with value ticks,
+   contains, greater/less than and top N, and its state is saved in the file as
+   `autoFilter`. Filter views (several saved filters per sheet) are not built.
+   Rows or columns hidden by hand are still not saved in the file.
+5. **No charts or pivot tables can be made or edited yet.** Cell comments
+   (notes) can be made and edited (2026-12-15): Insert > Comment on this
+   cell… adds, edits or removes a note; a cell with a note gets an amber corner
+   dot. Classic Excel comments are read and written (new notes use the author
+   "Ledge"; existing authors are kept). Comments move with rows and columns.
+   Excel 365 threaded comments stay raw on save: they are not read, shown or
+   edited. Colour rules can be made and edited (Phase 16, 2026-12-15); rules
+   read from a file show on the grid, and rules Ledge cannot draw are kept as
+   raw XML with their style. Input checks can be made and edited (Phase 17,
+   2026-12-15): lists, number/date/time/text-length/custom checks, hint and
+   error alert; a broken value gets a red corner mark and is never blocked.
+   Cross-sheet lists and `x14` checks stay as raw XML. A save keeps the other
+   parts a file already holds; the app cannot create them. These are the
+   biggest Excel gaps.
+6. **No array spill** (`SORT`, `UNIQUE`, `FILTER` returning arrays).
 7. **Every formula recomputes on every edit.** Correct, but a sheet with
    thousands of formulas will spend time there. Dirty-only recompute is open.
 8. **The 50k-row benchmark is measured in the engine only.** Read is 355 ms for
@@ -216,12 +244,12 @@ This is the list to negotiate over. Full detail and checkboxes live in
 
 | Area | Item | Notes |
 |---|---|---|
-| Data | Conditional formatting (cell rules, colour scale, data bars) | read + write `conditionalFormatting` |
-| Data | Filter with a dropdown per column, text/number rules, saved state | replaces today's exact-value filter |
-| Data | Multi-level sort (two or more keys, per-column direction) | one undo step |
-| Data | Data validation (list, number range, date) | read + write |
+| Data | Conditional formatting (cell rules, colour scale, data bars) | **done** (Phase 16, 2026-12-15) |
+| Data | Filter with a dropdown per column, text/number rules, saved state | **done** (Phase 18, 2026-12-15) |
+| Data | Multi-level sort (two or more keys, per-column direction) | **done** (Phase 18, 2026-12-15) |
+| Data | Data validation (list, number range, date) | **done** (Phase 17, 2026-12-15) |
 | Data | Named ranges | use in formulas and in the name box |
-| Data | Cell comments / notes | read + write, small marker in the cell |
+| Data | Cell comments / notes | **done** (2026-12-15): read + write classic notes, amber dot; threaded notes stay raw |
 | Data | Charts: bar, line, pie on canvas | the biggest single gap |
 | Formulas | Cross-sheet references `Sheet2!A1` | needs workbook-level eval |
 | Formulas | Array spill (`SORT`, `UNIQUE`, `FILTER`, `XLOOKUP` returning arrays) | changes the cell model |
@@ -231,7 +259,7 @@ This is the list to negotiate over. Full detail and checkboxes live in
 | Grid | Text rotation, shrink-to-fit | format fields + canvas draw |
 | Grid | Ctrl+click multi-range selection | selection model change |
 | Grid | Unhide one row/column, custom fill lists, Ctrl-drag series | small gaps |
-| Grid | F4: repeat last action, toggle `$` in a reference | small, liked by power users |
+| Grid | F4: repeat last action, toggle `$` in a reference | toggle `$` **done** (2026-12-15); repeat last action open |
 | Files | Keep unknown `.xlsx` parts (charts, comments) on save | data-loss fix |
 | Files | `.xlsm` safe save, more export formats | data-loss fix |
 | Files | Print / PDF direct, window size and open-tab restore | polish |
@@ -278,7 +306,7 @@ inside a phase and is marked \"review L#\".
 A. Media cells (webm/mp4/image plays inside the grid).
 B. Widget cells (a sandboxed panel in a cell, e.g. DOOM on a canvas).
 C. Command palette (Ctrl+K).
-D. Local version history (snapshots per save, time slider).
+D. Local version history (snapshots per save, pick from a list).
 E. Workbook diff (two files, changed cells only).
 F. `=JS()` cells (short JS snippet in a cell, sandboxed offline).
 G. Sheet self-check (mark expected values, run checks).
@@ -320,14 +348,18 @@ Suggested order, if the goal is "a normal person stops missing Excel":
 1. Keep unknown `.xlsx` parts on save — **done** (Phase 12).
 2. The first run, the three-way save question and the 50k-row speed numbers —
    **done** (Phase 12).
-3. Cross-sheet references — many real files break without them (Phase 13).
+3. Cross-sheet references — **done** (Phase 13).
 4. A hand walk of the Tauri window, item by item. **Still open; needs the owner's
    PC.**
-5. Fix the Sort / Remove Duplicates formula-reference bug (Phase 18).
-6. Conditional formatting (colour makes a sheet readable at a glance, Phase 16).
-7. Filter dropdown with saved state (people filter constantly, Phase 18).
-8. Data validation (stops bad data, cheap to add, Phase 17).
-9. Cell comments (handover notes) — read and write; a save now keeps them.
+5. Fix the Sort / Remove Duplicates formula-reference bug — **done**
+   (2026-12-15).
+6. Conditional formatting (colour makes a sheet readable at a glance, Phase 16)
+   — **done** (2026-12-15).
+7. Filter dropdown with saved state — **done** (Phase 18, 2026-12-15).
+8. Data validation (stops bad data, cheap to add, Phase 17) — **done**
+   (2026-12-15).
+9. Cell comments (handover notes) — **done** (2026-12-15): read and write
+   classic notes, amber dot in the cell; threaded notes stay raw.
 10. Charts (bar/line/pie) — big, but the most visible gap (Phase 15).
 11. Named ranges, then zoom, then formula help.
 

@@ -6,27 +6,52 @@ export interface FillCell {
   format?: any;
 }
 
-/** Move relative A1 references in a formula by dRow/dCol; `$` locks stay put. */
+/** Move relative A1 references in a formula by dRow/dCol; `$` locks and sheet names stay put. */
 export function shiftFormula(formula: string, dRow: number, dCol: number): string {
   if (!formula.startsWith('=') || (dRow === 0 && dCol === 0)) return formula;
 
+  // A sheet name in front of a reference stays exactly as written; only the
+  // cell address after it moves. Handles Sheet2!, 'My Sheet'! and Sheet1:Sheet3!.
+  const SHEET_PREFIX = /^(?:'(?:[^']|'')*'|[A-Za-z_][A-Za-z0-9_.]*)(?::(?:'(?:[^']|'')*'|[A-Za-z_][A-Za-z0-9_.]*))?!/;
+  const CELL = /^\$?[A-Za-z]{1,3}\$?\d{1,7}(?![A-Za-z0-9_(])/;
+  const shiftRef = (ref: string): string => {
+    const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})$/.exec(ref);
+    if (!m) return ref;
+    let col = 0;
+    for (const ch of m[2].toUpperCase()) col = col * 26 + (ch.charCodeAt(0) - 64);
+    let row = parseInt(m[4], 10);
+    if (!m[1]) col = Math.max(1, col + dCol);
+    if (!m[3]) row = Math.max(1, row + dRow);
+    let name = '';
+    let c = col;
+    while (c > 0) {
+      const rem = (c - 1) % 26;
+      name = String.fromCharCode(65 + rem) + name;
+      c = Math.floor((c - 1) / 26);
+    }
+    return `${m[1]}${name}${m[3]}${row}`;
+  };
   const shiftPart = (part: string): string => {
-    const REF = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/g;
-    return part.replace(REF, (_m, colLock: string, letters: string, rowLock: string, digits: string) => {
-      let col = 0;
-      for (const ch of letters.toUpperCase()) col = col * 26 + (ch.charCodeAt(0) - 64);
-      let row = parseInt(digits, 10);
-      if (!colLock) col = Math.max(1, col + dCol);
-      if (!rowLock) row = Math.max(1, row + dRow);
-      let name = '';
-      let c = col;
-      while (c > 0) {
-        const rem = (c - 1) % 26;
-        name = String.fromCharCode(65 + rem) + name;
-        c = Math.floor((c - 1) / 26);
+    let out = '';
+    let i = 0;
+    while (i < part.length) {
+      const rest = part.slice(i);
+      const sheet = SHEET_PREFIX.exec(rest);
+      if (sheet) {
+        out += sheet[0];
+        i += sheet[0].length;
+        continue;
       }
-      return `${colLock}${name}${rowLock}${row}`;
-    });
+      const cell = CELL.exec(rest);
+      if (cell) {
+        out += shiftRef(cell[0]);
+        i += cell[0].length;
+        continue;
+      }
+      out += part[i];
+      i += 1;
+    }
+    return out;
   };
 
   // Leave string literals inside the formula alone.

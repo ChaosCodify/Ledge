@@ -68,7 +68,6 @@ const CARRY: &[&str] = &[
     "customSheetViews",
     "phoneticPr",
     "conditionalFormatting",
-    "dataValidations",
     "hyperlinks",
     "customProperties",
     "cellWatches",
@@ -151,9 +150,12 @@ pub fn carry(original_sheet_xml: &str, new_sheet_xml: &str, structure_changed: b
         if found.is_empty() {
             continue;
         }
-        // Our writer makes its own `<phoneticPr>`. Keep ours rather than copy a
-        // second one, or every plain save would claim to have kept something.
-        if *name == "phoneticPr" && !blocks_of(new_sheet_xml, name).is_empty() {
+        // Our writer makes its own `<phoneticPr>`, and it writes the colour
+        // rules and the filter from the model now. Keep ours rather than copy
+        // a second one.
+        if (*name == "phoneticPr" || *name == "conditionalFormatting" || *name == "autoFilter")
+            && !blocks_of(new_sheet_xml, name).is_empty()
+        {
             continue;
         }
         replaced.push(name);
@@ -257,7 +259,7 @@ pub(crate) struct Element {
 }
 
 /// Where a name belongs in the schema order. A name we do not know goes last.
-fn order_of(name: &str) -> usize {
+pub(crate) fn order_of(name: &str) -> usize {
     ORDER.iter().position(|known| *known == name).unwrap_or(ORDER.len())
 }
 
@@ -373,6 +375,42 @@ pub(crate) fn top_level(xml: &str) -> Vec<Element> {
     out
 }
 
+/// Replace (or add) the blocks with this name in a sheet XML, at the schema
+/// place the name belongs. Each block is its own XML element.
+pub(crate) fn put_named_blocks(xml: &str, name: &str, blocks: &[String]) -> String {
+    if blocks.is_empty() {
+        return xml.to_string();
+    }
+    let elements = top_level(xml);
+    let place = order_of(name);
+    let mut out = String::with_capacity(xml.len() + 1024);
+    let mut cursor = 0usize;
+    let mut inserted = false;
+    for element in &elements {
+        if element.name == name {
+            out.push_str(&xml[cursor..element.start]);
+            cursor = element.end;
+            continue;
+        }
+        let closing = element.name.starts_with("</");
+        let here = if closing {
+            usize::MAX
+        } else {
+            order_of(&element.name)
+        };
+        if !inserted && place < here {
+            out.push_str(&xml[cursor..element.start]);
+            for block in blocks {
+                out.push_str(block);
+            }
+            cursor = element.start;
+            inserted = true;
+        }
+    }
+    out.push_str(&xml[cursor..]);
+    out
+}
+
 /// The raw text of every child with this name.
 fn blocks_of(xml: &str, name: &str) -> Vec<String> {
     top_level(xml)
@@ -458,22 +496,32 @@ mod tests {
     const NEW: &str = "<?xml version=\"1.0\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><dimension ref=\"A1:B2\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews><sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData><pageMargins left=\"0.7\"/><tableParts count=\"0\"/></worksheet>";
 
     #[test]
-    fn colour_rules_and_checks_are_carried_in_schema_order() {
-        let old = "<?xml version=\"1.0\"?><worksheet xmlns=\"x\"><conditionalFormatting sqref=\"A1:A9\"><cfRule type=\"cellIs\" priority=\"1\"/></conditionalFormatting><dataValidations count=\"1\"><dataValidation type=\"list\" sqref=\"B1:B9\"/></dataValidations><pageMargins left=\"0.7\"/></worksheet>";
+    fn colour_rules_and_links_are_carried_in_schema_order() {
+        let old = "<?xml version=\"1.0\"?><worksheet xmlns=\"x\"><conditionalFormatting sqref=\"A1:A9\"><cfRule type=\"cellIs\" priority=\"1\"/></conditionalFormatting><hyperlinks><hyperlink ref=\"B1\" r:id=\"rId1\"/></hyperlinks><pageMargins left=\"0.7\"/></worksheet>";
         let (out, kept) = carry(old, NEW, false);
         assert_eq!(kept.conditional_formats, 1);
-        assert_eq!(kept.validations, 1);
+        assert_eq!(kept.hyperlinks, 1);
         assert!(kept.notes.is_empty(), "no worry when no rows moved: {:?}", kept.notes);
 
         let rules_at = out.find("<conditionalFormatting").expect("rules");
-        let checks_at = out.find("<dataValidations").expect("checks");
+        let links_at = out.find("<hyperlinks").expect("links");
         let data_at = out.find("<sheetData>").expect("data");
         let margins_at = out.find("<pageMargins").expect("margins");
         let tables_at = out.find("<tableParts").expect("tables");
         assert!(rules_at > data_at, "rules after sheetData");
-        assert!(rules_at < checks_at, "rules before checks");
-        assert!(checks_at < margins_at, "checks before pageMargins");
+        assert!(rules_at < links_at, "rules before links");
+        assert!(links_at < margins_at, "links before pageMargins");
         assert!(margins_at < tables_at, "margins before tableParts");
+    }
+
+    #[test]
+    fn old_input_checks_are_left_to_the_model() {
+        // Input checks are read into the model and written from it now, so the
+        // carry must not add a second copy of the old block.
+        let old = "<worksheet xmlns=\"x\"><dataValidations count=\"1\"><dataValidation type=\"list\" sqref=\"B1\"/></dataValidations><pageMargins left=\"0.7\"/></worksheet>";
+        let (out, kept) = carry(old, NEW, false);
+        assert_eq!(kept.validations, 0);
+        assert!(!out.contains("<dataValidations"), "left to the model: {}", out);
     }
 
     #[test]

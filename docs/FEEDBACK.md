@@ -5,9 +5,9 @@ Score every candidate feature 1–3 on each axis, then multiply to prioritize.
 | # | Feature | Frequency (1-3) | Feasibility (1-3) | Impact (1-3) | Score (F×Fe×I) | Decision |
 |---|---------|------------------|--------------------|--------------|---------------|----------|
 | 1 | Find & Replace (Ctrl+F) | 3 | 3 | 3 | 27 | Done |
-| 2 | Dropdown filter rows | 3 | 4 | 3 | 36 | Partly done: exact-value filter |
-| 3 | Sort selected range | 2 | 4 | 3 | 24 | Later |
-| 4 | Conditional formatting | 2 | 2 | 2 | 8 | Later |
+| 2 | Dropdown filter rows | 3 | 4 | 3 | 36 | Done (Phase 18) |
+| 3 | Sort selected range | 2 | 4 | 3 | 24 | Done (Phase 18: multi-key, colour, custom list) |
+| 4 | Conditional formatting | 2 | 2 | 2 | 8 | Done (Phase 16) |
 | 5 | Add 10 more formulas | 3 | 4 | 3 | 36 | Build |
 | 6 | Drag autofill | 4 | 3 | 4 | 48 | Done |
 | 7 | `TEXT()` / date display | 3 | 3 | 3 | 27 | Done |
@@ -17,10 +17,12 @@ Score every candidate feature 1–3 on each axis, then multiply to prioritize.
 | 11 | Embedded video / webm cells | 2 | 2 | 3 | 12 | Park (Phase 5) |
 | 12 | HTML widget cells (DOOM) | 1 | 1 | 3 | 3 | Park (Phase 5) |
 | 13 | Keep unknown parts on save | 3 | 2 | 3 | 18 | Phase 12 (trust) |
-| 14 | Cross-sheet references | 3 | 3 | 3 | 27 | Phase 13 |
+| 14 | Cross-sheet references | 3 | 3 | 3 | 27 | Done (Phase 13) |
 | 15 | Charts: bar, line, pie | 3 | 2 | 3 | 18 | Phase 15 |
-| 16 | Conditional formatting + dropdown lists | 3 | 2 | 3 | 18 | Phases 16–17 |
-| 17 | Filter dropdown with rules | 3 | 3 | 2 | 18 | Phase 18 |
+| 16 | Conditional formatting + dropdown lists | 3 | 2 | 3 | 18 | Colour rules done (Phase 16); dropdown lists and input checks done (Phase 17) |
+| 17 | Filter dropdown with rules | 3 | 3 | 2 | 18 | Done (Phase 18) |
+| 18 | Cell comments / notes | 3 | 3 | 2 | 18 | Done (2026-12-15) |
+| 19 | Unhide one row/column, F4 `$` toggle | 3 | 3 | 2 | 18 | Done (2026-12-15) |
 
 ## Instructions
 
@@ -30,6 +32,191 @@ Score every candidate feature 1–3 on each axis, then multiply to prioritize.
 - Anything < 10 → drop or park.
 
 ## What changed since last release
+
+Date: 2026-12-16 (fixes to unhide/F4, after the owner's test)
+
+- Shift+click on a row or column header now extends the selection from the
+  first row or column. Before this, "click row 1, Shift+click row 4, Unhide
+  Rows" selected only row 4.
+- Hand-hidden rows and columns now move with the data on Insert/Delete Row and
+  Insert/Delete Column. Hide row 3 and insert a row above row 1: the hidden
+  row is now row 4, not row 3 (before, the row numbers looked unchanged and
+  no new row seemed to appear).
+- The F4 test on the owner's desktop app ran an old build (its log still had
+  the removed "Set cell" lines). Close the open `ledge.exe` and run
+  `npm run tauri build` to get the new desktop app; the desktop window still
+  needs a hand check.
+- Budget after the fixes and a few more removed error-log calls: desktop
+  63.94 KB gzip JS (+1.23 KB lazy chunk), 5.86 KB gzip CSS; browser 61.43 KB
+  gzip JS, 5.83 KB gzip CSS, engine 4617 kB. Inside the 64 KB / 8 KB budget
+  (0.06 KB JS headroom).
+- Checked in headless Chromium on 2026-12-16: 31 checks passed (F4 with the
+  caret inside `=A1+B2` and before `)` in `=SUM(A1:B2)`, commit + Ctrl+Z;
+  Shift+click headers; hide rows 2–3 and 5, select rows 1–4, Unhide says
+  "Showed 2 rows" and row 5 stays hidden; filter + hand-hidden row + Unhide
+  shows only the hand-hidden row, Clear Filter restores the filter rows;
+  hidden row moves 3 → 4 on insert above row 1 and back on delete; hidden
+  column moves C → D on insert left).
+
+Date: 2026-12-15 (unhide rows/columns and F4 `$` locks)
+
+- Sheet > Unhide Rows / Unhide Columns shows the rows or columns hidden by
+  hand inside the selection; select across them first. Rows hidden by a filter
+  stay hidden until Clear Filter, and Show All still shows everything. Both
+  Hide commands now point to the new command in the status line.
+- While editing a cell or the formula bar, F4 flips the `$` locks on the
+  reference at the cursor: A1 → $A$1 → A$1 → $A1 → A1. In a range it flips the
+  end at the cursor. F4 repeat-last-action is not built yet.
+- Duplicate debug/info/user log lines were removed from the screen code so the
+  new work fits the cap. The status bar and dialogs still show the messages.
+- Budget: desktop 63.92 KB gzip JS (+1.23 KB lazy chunk), 5.86 KB gzip CSS;
+  browser 61.40 KB gzip JS, 5.83 KB gzip CSS, engine 4617 kB. Inside the
+  64 KB / 8 KB budget.
+- Not checked by hand: the Tauri window. Rust tests (141 app, 126 browser
+  engine) and both builds pass. Web app checked in headless Chromium (27
+  checks: F4 in the formula bar and cell editor, range end; hide, click
+  through hidden rows/columns, unhide, nothing-hidden message; screenshot of
+  the Sheet menu viewed).
+
+Date: 2026-12-15 (cell comments / notes)
+
+- Insert > Comment on this cell… adds, edits or removes a note on the active
+  cell. A cell with a comment has a small amber dot in its top-right corner.
+  Save, Delete, Cancel and Escape work; Ctrl+Enter saves; one Undo step
+  restores or removes a comment change.
+- Classic Excel comments are read and written (`xl/commentsN.xml` + VML note
+  shapes, `legacyDrawing`, relationships, content types). New notes use the
+  author "Ledge"; existing authors are kept on edit. Comments move with
+  inserted or deleted rows and columns. Threaded comments (Excel 365 reply
+  style) are kept as raw parts on save but are not shown or edited.
+- Budget: desktop 63.93 KB gzip JS (+1.23 KB lazy chunk), 5.86 KB gzip CSS;
+  browser 61.42 KB gzip JS, 5.83 KB gzip CSS, engine 4617 kB. Inside the
+  64 KB / 8 KB budget.
+- Not checked by hand: the Tauri window and an Excel open/save round trip of
+  Ledge-written comments. Rust tests (141 app, 126 browser engine) and both
+  builds pass. Web app checked in headless Chromium (21 checks: dialog, typing,
+  save, reopen, edit, Escape/Cancel, delete, undo; screenshots viewed).
+
+Date: 2026-12-15 (input checks and dropdown lists, Phase 17)
+
+- Data > Input checks (lists and limits)… lists, adds, edits and removes the
+  sheet's rules: list from a range or typed values, whole number, decimal,
+  date, time, text length, custom formula, any value; ignore blank cells; hint;
+  error alert with stop/warning/information style.
+- A cell with a list check shows a ▼; click it or press Alt+Down; Up, Down,
+  Enter and Escape work; picking an item sets the value and formulas recalc.
+- A value that breaks a check gets a red corner mark and the rule's alert as a
+  toast and status line. Values are never blocked.
+- `dataValidation` is read and written; unknown rule kinds keep their own XML;
+  cross-sheet lists and `x14` checks stay as raw XML (not listed or marked).
+- Budget: the owner raised the JS cap to 64 KB for this phase. Desktop 63.59 KB
+  gzip JS (+1.23 KB lazy chunk), 5.81 KB gzip CSS; browser 61.12 KB gzip JS,
+  5.78 KB gzip CSS, engine 4589 kB. Inside the 64 KB / 8 KB budget.
+- Fix: typing in the File name box of the Ledge file popup no longer starts a
+  cell edit behind it; grid keys are off while a text box has focus, and the
+  Ledge popups keep non-Escape keys from the grid.
+- Not checked by hand: the Tauri window, an Excel open/save round trip, and a
+  cross-sheet list in a real file. Rust tests (135 app, 120 browser engine) and
+  both builds pass. The dialog and list popup were checked in headless Chromium
+  (47 checks) and the web app on the sample sheet (24 checks: save a rule, hint,
+  arrow, list pick, Alt+Down, error toast, red mark, rule listed again, clear).
+
+Date: 2026-12-15 (version history list)
+
+- File > Version history… lists the saved copies, newest first: date and time
+  and file size on each row. Click a row or use ArrowUp, ArrowDown, Home and
+  End to pick a copy; Restore and Save a copy… use the picked copy. Escape or
+  a click outside closes the box. Desktop only (the browser build has no
+  saved copies).
+
+Date: 2026-12-15 (filter and sort, done right, Phase 18)
+
+- Data > Filter… puts a ▼ on each column header of the data block. The popup
+  under the ▼ ticks values (with Blanks), or filters by Text contains, Number
+  is greater than / less than, Top N values or Show all rows. Rows hide; they
+  are not deleted. Data > Clear Filter brings every row back and keeps the
+  arrows.
+- Several columns filter together (a row must pass every rule). The filter
+  state is saved in the file as `autoFilter`; rules Ledge cannot draw are kept
+  as raw XML.
+- Data > Sort… sorts by up to five keys in order: A to Z, Z to A, fill colour
+  on top, text colour on top, or a custom list. The first row can be kept as a
+  header. Sort A to Z / Z to A use the same Rust sort. One undo step; moved
+  formulas shift their row references.
+- Inserting or deleting rows or columns moves the filter range and column
+  rules; a rule on a deleted column is dropped.
+- Build: the minifier changed from esbuild to terser (dev dependency only) to
+  stay under the 60 KB gzip cap. Desktop 59.5 KB gzip JS (+1.2 KB lazy chunk),
+  5.71 KB gzip CSS; browser 57.2 KB gzip JS, 5.68 KB gzip CSS.
+- Not checked by hand: the Tauri window, saving a filtered sheet and opening
+  it again, sorting by colour on real coloured cells, and arrows on a frozen
+  header row. Rust tests (119 in the app, 104 in the browser engine) and both
+  builds pass. In the headless browser page an A1:B5 table was built: the
+  filter popup and its rules (values, contains, greater, less, top 1), Clear
+  Filter restoring the rows, two-key and custom-list sort, Sort Z to A from
+  the menu, and the colour rules dialog (open, edit, save, clear) all worked
+  with no console errors.
+
+Date: 2026-12-15 (colour rules — conditional formatting, Phase 16)
+
+- Format > Colour rules… opens a dialog that lists the sheet's rules and adds,
+  edits, moves up or down, removes, or removes all of them. Rule 1 wins over
+  rule 2.
+- Cell rules: greater than, less than, between, equal to, text contains,
+  blank, and formula is true. Each can set a fill colour, a text colour, or
+  both. Top and bottom N, a two-colour scale and data bars are included.
+- The user's own fill stays on top of the rule colour; the rule's text colour
+  applies only when the cell has no text colour of its own.
+- `conditionalFormatting` is read and written in the sheet XML, with the rule
+  colours in `styles.xml` `<dxfs>`. Rules Ledge cannot draw (icon sets,
+  three-colour scales, others) are kept as raw XML with their style and
+  written back unchanged. Inserting or deleting rows or columns moves rule
+  ranges; each rule change is one undo step.
+- Not checked by hand: the Tauri window, the desktop save/open path, the
+  Remove all button and range moves on insert/delete rows in the browser page.
+  Rust tests (106 in the app, 91 in the browser engine) and both builds pass.
+  In the headless browser page a rule "A1:A5, cell value greater than 5" was
+  added from the Format menu: the canvas painted the matching cells pink, the
+  dialog listed the rule again, Undo cleared the colour and Redo brought it
+  back, with no console errors.
+
+Date: 2026-12-15 (Sort and Remove Duplicates keep formulas right)
+
+- Sort and Remove Duplicates now rewrite formulas that move to another row:
+  relative row references shift by the distance the cell moved (`=B2*2` in
+  row 2 becomes `=B4*2` in row 4), `$` locks stay, sheet names stay as written,
+  and whole-row references such as `2:5` move too. A reference above row 1
+  becomes `#REF!`.
+- Remove Duplicates clears the rows left at the bottom, value and format
+  together. Sort and Remove Duplicates are each one undo step.
+- Not checked by hand: the Tauri window, and Remove Duplicates in the browser
+  page. Rust tests (95 in the app, 80 in the browser engine) and both builds
+  pass. In the headless browser page a 2-row table was sorted A to Z from the
+  Data menu: the rows swapped, the moved formulas followed their rows, and
+  one Undo put both rows back. No console errors.
+
+Date: 2026-12-15 (Phase 13: formulas that read other sheets)
+
+- Formulas can read other sheets: `=Sheet2!A1`, `='My Sheet'!B2`,
+  `=Sheet2!A1:B4`, `=$Sheet2!$A$1`, whole columns and 3D ranges
+  (`=SUM(Sheet1:Sheet3!A1)`). Sheet names are matched without case.
+- Quoted names work with a space, a doubled apostrophe or a `!` inside.
+- Renaming a sheet rewrites every formula that pointed at it, on every sheet,
+  and quotes the new name as Excel does.
+- A missing sheet gives `#REF!`; `IFERROR` and `IFNA` can catch it. All eight
+  error codes are read and kept as error values (`#NULL!` is only read, not
+  produced in a formula yet).
+- One calculation order covers the whole workbook, so an edit on one sheet
+  never leaves a stale value on another. Cross-sheet circles show `#CIRC!` and
+  the rest of the workbook still updates.
+- Copy, fill, insert rows and delete rows keep sheet references right: a
+  reference to another sheet keeps its addresses; a reference to the same
+  sheet moves with its rows.
+- Not checked by hand: the Tauri window, and the value drawn on the grid.
+  Rust tests (89 in the app, 74 in the browser engine) and both builds pass.
+  In the browser build a new sheet was added and `=Sheet1!E2*2` was put in a
+  cell through the editor; the formula bar shows it and it stays after a tab
+  switch. The cell's drawn value and the desktop window were not checked.
 
 Date: 2026-12-12 (Phase 12: the save question, the first run, the speed numbers)
 

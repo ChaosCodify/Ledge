@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use super::sheet::SheetData;
 use super::cell::{CellData, CellFormat};
-use super::undo_redo::UndoRedoManager;
+use super::undo_redo::{Action, UndoRedoManager};
 
 /// One edit to one cell, kept so the user can see a cell's own history.
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
@@ -134,6 +134,38 @@ impl Workbook {
         set(5, 5, "=SUM(E2:E4)", true, Some("#3a3a4d"));
     }
 
+    /// Move rows inside one block as a single undo step and note the moved
+    /// values in the cell history.
+    pub fn reorder_rows(
+        &mut self,
+        sheet_idx: usize,
+        first_row: u32,
+        last_row: u32,
+        first_col: u32,
+        last_col: u32,
+        sources: &[Option<u32>],
+    ) -> Result<(), String> {
+        if sheet_idx >= self.sheets.len() {
+            return Err("Sheet index out of bounds".to_string());
+        }
+        let before = self.sheets[sheet_idx].clone();
+        self.sheets[sheet_idx].reorder_rows(first_row, last_row, first_col, last_col, sources)?;
+        let after = self.sheets[sheet_idx].clone();
+        for row in first_row..=last_row {
+            for col in first_col..=last_col {
+                let old = before.get_cell(row, col).map(|c| c.raw_value.as_str()).unwrap_or("");
+                let new = after.get_cell(row, col).map(|c| c.raw_value.as_str()).unwrap_or("");
+                self.record_change(sheet_idx, row, col, old, new);
+            }
+        }
+        self.undo_redo.push(Action::Snapshot {
+            sheet_idx,
+            before: Box::new(before),
+            after: Box::new(after),
+        });
+        Ok(())
+    }
+
     pub fn get_active_sheet(&self) -> Option<&SheetData> {
         self.sheets.get(self.active_sheet)
     }
@@ -152,9 +184,7 @@ mod tests {
     fn demo_data_has_formulas_and_header() {
         let mut wb = Workbook::new();
         let engine = FormulaEngine::new();
-        for sheet in &mut wb.sheets {
-            engine.evaluate_sheet(sheet);
-        }
+        engine.evaluate_workbook(&mut wb);
         let sheet = &wb.sheets[0];
         assert_eq!(sheet.get_cell(1, 1).unwrap().raw_value, "Product");
         assert!(sheet.get_cell(1, 1).unwrap().format.bold);
@@ -163,6 +193,36 @@ mod tests {
         // B5 total = 120 + 80 + 45 = 245
         assert_eq!(sheet.get_cell(5, 2).unwrap().evaluated_value, crate::model::cell::EvaluatedValue::Number(245.0));
         assert_eq!(sheet.get_cell(5, 5).unwrap().evaluated_value, crate::model::cell::EvaluatedValue::Number(905.0));
+    }
+
+    #[test]
+    fn reordering_rows_is_one_undo_step_and_logs_the_changes() {
+        let mut wb = Workbook::blank();
+        wb.sheets[0].set_cell_value(2, 1, "30".to_string());
+        wb.sheets[0].set_cell_value(2, 2, "=A2*2".to_string());
+        wb.sheets[0].set_cell_value(3, 1, "10".to_string());
+        wb.sheets[0].set_cell_value(3, 2, "=A3*2".to_string());
+
+        wb.reorder_rows(0, 2, 3, 1, 2, &[Some(3), Some(2)]).expect("reorder");
+        assert_eq!(wb.sheets[0].get_cell(2, 1).unwrap().raw_value, "10");
+        assert_eq!(wb.sheets[0].get_cell(3, 2).unwrap().raw_value, "=A3*2");
+        assert!(!wb.history_for(0, 2, 1).is_empty(), "move is noted in cell history");
+
+        // One undo puts the whole block back.
+        match wb.undo_redo.pop_undo() {
+            Some(Action::Snapshot {
+                sheet_idx,
+                before,
+                after,
+            }) => {
+                assert_eq!(sheet_idx, 0);
+                assert_eq!(before.get_cell(2, 1).unwrap().raw_value, "30");
+                assert_eq!(before.get_cell(3, 2).unwrap().raw_value, "=A3*2");
+                assert_eq!(after.get_cell(2, 1).unwrap().raw_value, "10");
+            }
+            other => panic!("expected one snapshot, got {:?}", other),
+        }
+        assert!(!wb.undo_redo.can_undo(), "the move was the only step");
     }
 
     #[test]

@@ -11,10 +11,7 @@ pub fn run() {
     let app_state = AppState::new();
     {
         let mut wb = app_state.workbook.lock().expect("workbook lock");
-        let engine = FormulaEngine::new();
-        for sheet in &mut wb.sheets {
-            engine.evaluate_sheet(sheet);
-        }
+        FormulaEngine::new().evaluate_workbook(&mut wb);
     }
 
     tauri::Builder::default()
@@ -26,6 +23,19 @@ pub fn run() {
             commands::get_sheet_data,
             commands::set_cell_value,
             commands::edit_cells,
+            commands::reorder_rows,
+            commands::set_color_rules,
+            commands::conditional_styles,
+            commands::set_validations,
+            commands::validation_marks,
+            commands::validation_info,
+            commands::validation_list,
+            commands::set_comment,
+            commands::set_filter,
+            commands::clear_filter,
+            commands::filter_values,
+            commands::filter_hidden,
+            commands::sort_range,
             commands::new_workbook,
             commands::rename_sheet,
             commands::delete_sheet,

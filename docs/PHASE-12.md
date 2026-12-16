@@ -29,14 +29,16 @@ If a phase does not help one of those five, it does not belong in this set.
 | 15 | Charts: bar, column, line, pie | L | [ ] |
 | 16 | Colour rules that show the point | M | [ ] |
 | 17 | Dropdown lists and input checks | M | [ ] |
-| 18 | Sort and filter, done right | M | [ ] |
+| 18 | Sort and filter, done right | M | [x] |
 | 19 | Report formatting | M | [ ] |
 | 20 | Print, PDF and one HTML file | M | [ ] |
 
 About three months of work, at day-job speed. Each phase ships on its own and
 can be stopped. Sizes: M is about a week, L two to three weeks.
 
-**Budget:** the screen code is at 54.0 kB gzip of the 60 kB limit. Logic goes in
+**Budget:** the screen code is at 63.6 kB gzip of the 64 kB limit (after Phase
+17, plus a 1.2 kB lazy chunk; both builds minified with terser). The owner
+raised the limit from 60 kB on 2026-12-15 for Phase 17. Logic goes in
 Rust; JavaScript only draws and listens. If a phase cannot fit, I ask before the
 limit moves.
 
@@ -88,18 +90,30 @@ Done in `src-tauri/src/io/keep_parts.rs`, with six new tests:
 Risk: a wrong link between parts makes Excel ask to repair. Keep the merge
 behind a setting until the test set passes, and keep the backup copy.
 
-## Phase 13 — Formulas that read other sheets — size M
+## Phase 13 — Formulas that read other sheets — DONE (2026-12-15), size M
 
-- [ ] `Sheet2!A1`, `'My Sheet'!B2`, `Sheet2!A1:B4`, `$Sheet2!$A$1`.
-- [ ] A quoted name with a space, a `''` apostrophe, or a `!` inside quotes.
-- [ ] 3D range: `SUM(Sheet1:Sheet3!A1)`.
-- [ ] A reference is a key of (sheet, row, col) everywhere in the engine.
-- [ ] Rename a sheet: the formulas follow the new name.
-- [ ] A missing sheet gives `#REF!`.
-- [ ] Every error code: `#VALUE!`, `#DIV/0!`, `#NAME?`, `#REF!`, `#NUM!`,
-      `#N/A`, `#NULL!`, `#CIRC!`.
-- [ ] Recompute across sheets in the right order, with no stale value.
-- [ ] Tests: parse, evaluate, order, rename, save and reopen.
+- [x] `Sheet2!A1`, `'My Sheet'!B2`, `Sheet2!A1:B4`, `$Sheet2!$A$1`.
+- [x] A quoted name with a space, a `''` apostrophe, or a `!` inside quotes.
+- [x] 3D range: `SUM(Sheet1:Sheet3!A1)`. Also `Sheet1:Sheet3!A1:B4` and
+      whole columns or rows inside a span.
+- [x] A reference is a key of (sheet, row, col) everywhere in the engine.
+      The dependency graph, the topo sort and the change list use
+      `(usize, u32, u32)`; sheet-level evaluation is now a wrapper.
+- [x] Rename a sheet: the formulas follow the new name, quoted the Excel way
+      (`'Costs 2026'!A1`, `'It''s'!A1`, `'Sheet1:Last'!A1`). The browser build
+      reloads the open sheet after a rename.
+- [x] A missing sheet gives `#REF!` (`IFERROR` and `IFNA` can catch it).
+- [x] Every error code is read and kept as an error value: `#VALUE!`,
+      `#DIV/0!`, `#NAME?`, `#REF!`, `#NUM!`, `#N/A`, `#NULL!`, `#CIRC!`.
+      Note: the engine has no intersection operator (a space between two
+      ranges), so no formula produces `#NULL!` on its own yet. It is read from
+      a file or a typed `=#NULL!` and shown as `#NULL!`.
+- [x] Recompute across sheets in the right order, with no stale value. One
+      edit on any sheet recalculates the whole workbook; cells outside a
+      circular group still get fresh values.
+- [x] Tests: parse, evaluate, order, rename, save and reopen. Also: copy and
+      fill keep sheet names (`shiftFormula`), row and column moves leave other
+      sheets alone.
 
 ## Phase 14 — The 120 functions people use — size L
 
@@ -138,38 +152,70 @@ Four types, done well. No 3D, no scatter, no combo.
 
 ## Phase 16 — Colour rules that show the point — size M
 
-- [ ] Rules: greater than, less than, between, equal, text contains, blank,
+- [x] Rules: greater than, less than, between, equal, text contains, blank,
       formula is true.
-- [ ] Top and bottom N.
-- [ ] Two-colour scale and data bars.
-- [ ] Format > Colour rules: list, add, edit, remove, clear the sheet.
-- [ ] Read and write `conditionalFormatting` in the sheet XML.
-- [ ] Keep the user's own fill on top of the rule colour.
-- [ ] Tests in Rust for rule match and priority.
+- [x] Top and bottom N.
+- [x] Two-colour scale and data bars.
+- [x] Format > Colour rules: list, add, edit, remove, clear the sheet.
+- [x] Read and write `conditionalFormatting` in the sheet XML. Rules Ledge
+      cannot draw (icon sets, three-colour scales, and so on) are kept as raw
+      XML with their `<dxf>` style and written back unchanged.
+- [x] Keep the user's own fill on top of the rule colour.
+- [x] Tests in Rust for rule match and priority. (`src-tauri/src/model/color_rule.rs`,
+      `src-tauri/src/io/color_rules.rs`.)
 
 ## Phase 17 — Dropdown lists and input checks — size M
 
-- [ ] A list from a range, or from typed values.
-- [ ] A cell with a list shows a small arrow; the list opens in a themed popup
-      and works with the keyboard.
-- [ ] Whole number, decimal and date range checks.
-- [ ] Input hint and error alert (stop, warning, information).
-- [ ] Read and write `dataValidation`.
-- [ ] A value that breaks a rule is marked, never blocked, so an import never
+Done 2026-12-15: Rust in `src-tauri/src/model/validation.rs` and
+`src-tauri/src/io/validation.rs`; the dialog in `src/core/Validation.ts`; grid
+marks, arrow and hint in `src/grid/GridRenderer.ts` and `src/main.ts`.
+
+- [x] A list from a range, or from typed values.
+- [x] A cell with a list shows a small arrow; the list opens in a themed popup
+      and works with the keyboard. (Click the ▼ or press Alt+Down; Up, Down,
+      Enter and Escape work.)
+- [x] Whole number, decimal and date range checks. (Also time, text length,
+      custom formula and any value; all 8 conditions.)
+- [x] Input hint and error alert (stop, warning, information). The alert is a
+      toast and status line; values are never blocked.
+- [x] Read and write `dataValidation`. Unknown rule kinds keep their own XML;
+      cross-sheet lists and `x14` checks stay as raw XML (not listed or marked).
+- [x] A value that breaks a rule is marked, never blocked, so an import never
       looks broken.
-- [ ] Tests in Rust for each rule type.
+- [x] Tests in Rust for each rule type. (11 tests in `model/validation.rs`, 5 in
+      `io/validation.rs`.)
 
 ## Phase 18 — Sort and filter, done right — size M
 
-- [ ] Sort with two or more keys, each with a direction.
-- [ ] Sort by cell colour; custom lists.
-- [ ] Filter dropdown on each header: value list with ticks, contains, greater
-      and less than, top 10.
-- [ ] Clear Filter brings every row back. Rows hide, they are not deleted.
-- [ ] Sort moves formulas with their rows and rewrites the references that
-      point into the range (the known Phase 4 bug).
-- [ ] Filter state saved with the file.
-- [ ] Tests in Rust for the rule engine and the reference rewrite.
+- [x] Sort with two or more keys, each with a direction. Done 2026-12-15:
+      Data > Sort… with up to five keys in order (A to Z, Z to A); Rust
+      `sort_order` in `model/filter.rs`; one undo step. Sort A to Z / Z to A
+      use the same `sort_range` command.
+- [x] Sort by cell colour; custom lists. Done 2026-12-15: fill colour or text
+      colour on top, or a custom list typed as text (comma separated).
+- [x] Filter dropdown on each header: value list with ticks, contains, greater
+      and less than, top 10. Done 2026-12-15: ▼ on each header of the data
+      block; popup with the value list (and `(Blanks)`), Text contains,
+      Number is greater than, Number is less than, Top N values.
+- [x] Clear Filter brings every row back. Rows hide, they are not deleted.
+      Done 2026-12-15: `clear_filter` keeps the range and the arrows; rows show
+      again and cell data is untouched.
+- [x] Sort moves formulas with their rows and rewrites the references that
+      point into the range (the known Phase 4 bug). Done 2026-12-15:
+      `SheetData::reorder_rows` with `shift_formula_rows`; Remove Duplicates
+      uses the same move and clears the rows left at the bottom. `$` locks
+      stay, sheet names stay as written, whole-row refs move too, a move
+      above row 1 gives `#REF!`, and each move is one undo step.
+- [x] Filter state saved with the file. Done 2026-12-15: `autoFilter` written
+      as raw XML (values, customFilter with wildcards for contains, top10);
+      unknown filters are kept as raw XML and hide nothing; a cleared filter
+      writes `<autoFilter ref="..."/>`. Range and column rules move when rows
+      or columns are inserted or deleted.
+- [x] Tests in Rust for the filter rule engine. Done 2026-12-15: 13 new tests
+      in `model/filter.rs` (rules, hidden rows, values, sort order, moves) and
+      `io/filter.rs` (read and write round trips).
+- [x] Tests in Rust for the reference rewrite (2026-12-15, in
+      `model/sheet.rs` and `model/workbook.rs`).
 
 ## Phase 19 — Report formatting — size M
 
@@ -223,7 +269,7 @@ Added as it goes, in this rough order:
 4. Array results that spill (`SORT`, `UNIQUE`, `FILTER`).
 5. Named ranges.
 6. Hyperlinks in a cell, and floating pictures.
-7. Read and write Excel comments.
+7. Read and write Excel comments — **done** (2026-12-15: classic notes; threaded notes stay raw).
 8. Sheet protection and read-only files.
 9. Row and column grouping.
 10. Formula help: insert function, autocomplete, trace precedents.

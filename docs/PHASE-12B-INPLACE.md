@@ -99,7 +99,7 @@ Option B as a **fallback only** for files that hold parts we cannot model:
 item 7 + 8 + 11 + 10 only, about **9–13 days**, and the rebuild stays the fast
 path for our own files.
 
-**Zero kB of JavaScript.** All of this is Rust. The 60 kB frontend budget does
+**Zero kB of JavaScript.** All of this is Rust. The 64 kB frontend budget does
 not move.
 
 ## 4. The test set

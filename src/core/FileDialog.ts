@@ -221,6 +221,10 @@ export function chooseFile(request: FileDialogRequest): Promise<string | null> {
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) close(null);
     });
+    // Keys typed in the box must not reach the grid shortcuts behind it.
+    box.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') event.stopPropagation();
+    });
 
     document.addEventListener('keydown', onKey, true);
     void load(request.startFolder);
@@ -277,6 +281,9 @@ export function confirmDialog(message: string, options: { title?: string; ok?: s
     cancelBtn.addEventListener('click', () => finish(false));
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) finish(false);
+    });
+    box.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') event.stopPropagation();
     });
 
     document.addEventListener('keydown', onKey, true);
@@ -336,6 +343,9 @@ export function choiceDialog(message: string, options: { title?: string; buttons
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) finish(null);
     });
+    box.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') event.stopPropagation();
+    });
 
     document.addEventListener('keydown', onKey, true);
     first?.focus();
@@ -378,6 +388,9 @@ export function showMessage(message: string, title = 'Ledge'): Promise<void> {
     (box.querySelector('[data-act="ok"]') as HTMLElement).addEventListener('click', finish);
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) finish();
+    });
+    box.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') event.stopPropagation();
     });
     document.addEventListener('keydown', onKey, true);
     (box.querySelector('[data-act="ok"]') as HTMLElement).focus();

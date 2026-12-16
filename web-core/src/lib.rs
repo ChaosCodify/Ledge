@@ -25,16 +25,28 @@ pub mod keep_blocks;
 pub mod keep_parts;
 #[path = "../../src-tauri/src/io/sheet_patch.rs"]
 pub mod sheet_patch;
+#[path = "../../src-tauri/src/io/color_rules.rs"]
+pub mod color_rules;
+#[path = "../../src-tauri/src/io/filter.rs"]
+pub mod filter;
+#[path = "../../src-tauri/src/io/validation.rs"]
+pub mod validation;
+#[path = "../../src-tauri/src/io/comments.rs"]
+pub mod comments;
 
 /// The shared modules say `crate::io::...`. Keep those names working here.
 pub mod io {
-    pub use crate::{file_health, keep_blocks, keep_parts, sheet_patch, xlsx_reader, xlsx_writer};
+    pub use crate::{
+        color_rules, comments, file_health, filter, keep_blocks, keep_parts, sheet_patch, validation,
+        xlsx_reader, xlsx_writer,
+    };
 }
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use formula::eval::FormulaEngine;
+use formula::sheet_names::rename_sheet_in_formula;
 use model::cell::CellData;
 use model::sheet::SheetData;
 use model::undo_redo::Action;
@@ -67,6 +79,12 @@ struct SheetUpdate {
     freeze_col: u32,
     merged: Vec<(u32, u32, u32, u32)>,
     row_breaks: Vec<u32>,
+    color_rules: Vec<model::color_rule::ColorRule>,
+    filter_range: String,
+    filter_columns: Vec<model::filter::FilterColumn>,
+    validations: Vec<model::validation::DataValidation>,
+    comments: Vec<model::comment::Comment>,
+    hidden_rows: Vec<u32>,
     reset: bool,
     cells: Vec<CellPatch>,
     removed: Vec<(u32, u32)>,
@@ -93,6 +111,12 @@ fn base_update(sheet: &SheetData, reset: bool) -> SheetUpdate {
         freeze_col: sheet.freeze_col,
         merged: sheet.merged.clone(),
         row_breaks: sheet.row_breaks.clone(),
+        color_rules: sheet.color_rules.clone(),
+        filter_range: sheet.filter_range.clone(),
+        filter_columns: sheet.filter_columns.clone(),
+        validations: sheet.validations.clone(),
+        comments: sheet.comments.clone(),
+        hidden_rows: model::filter::hidden_rows(sheet),
         reset,
         cells: Vec::new(),
         removed: Vec::new(),
@@ -174,9 +198,21 @@ where
     Ok(())
 }
 
-fn finish_structural(wb: &mut Workbook, sheet_idx: usize) -> Result<SheetUpdate, String> {
+/// Recompute the whole workbook after an edit. Formulas may read other
+/// sheets, so every sheet is checked. Returns the changed cells of the sheet
+/// on screen, which is the sheet whose `SheetUpdate` the page receives.
+fn recalc(wb: &mut Workbook, sheet_idx: usize) -> Vec<(u32, u32)> {
     let engine = FormulaEngine::new();
-    engine.evaluate_sheet(&mut wb.sheets[sheet_idx]);
+    engine
+        .evaluate_workbook(wb)
+        .into_iter()
+        .filter(|(sheet, _, _)| *sheet == sheet_idx)
+        .map(|(_, row, col)| (row, col))
+        .collect()
+}
+
+fn finish_structural(wb: &mut Workbook, sheet_idx: usize) -> Result<SheetUpdate, String> {
+    recalc(wb, sheet_idx);
     Ok(full_update(&wb.sheets[sheet_idx]))
 }
 
@@ -340,10 +376,7 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
             let bytes = b64_decode(&text(args, "base64"))?;
             let label = text(args, "label");
             let mut loaded = xlsx_reader::load_workbook_from_bytes(&bytes, &label)?;
-            let engine = FormulaEngine::new();
-            for sheet in &mut loaded.sheets {
-                engine.evaluate_sheet(sheet);
-            }
+            FormulaEngine::new().evaluate_workbook(&mut loaded);
             loaded.current_file_path = Some(label);
             let summary = summarize(&loaded);
             // Keep the opened file, so a save can copy back the parts we do not
@@ -384,7 +417,25 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                                 plain
                             }
                         },
-                        None => plain,
+                        None => {
+                            // A new workbook has no old file to merge with, but
+                            // its comments still need their own parts.
+                            if wb.sheets.iter().any(|sheet| !sheet.comments.is_empty()) {
+                                match keep_parts::merge_with_sheets(&plain, &plain, xlsm, &moved, &wb.sheets) {
+                                    Ok((merged, kept)) => {
+                                        kept_text = kept.describe();
+                                        notes = kept.notes.clone();
+                                        merged
+                                    }
+                                    Err(error) => {
+                                        notes.push(format!("the extra parts were not copied ({})", error));
+                                        plain
+                                    }
+                                }
+                            } else {
+                                plain
+                            }
+                        }
                     }
                 };
                 if keep {
@@ -426,10 +477,239 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                         sheet_idx: idx,
                         changes,
                     });
-                    let engine = FormulaEngine::new();
-                    coords.extend(engine.evaluate_sheet(&mut wb.sheets[idx]));
+                    coords.extend(recalc(wb, idx));
                 }
                 to_value(&patch_update(&wb.sheets[idx], coords))
+            })
+        }
+
+        "reorder_rows" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let first_row = num(args, "firstRow")?;
+            let last_row = num(args, "lastRow")?;
+            let first_col = num(args, "firstCol")?;
+            let last_col = num(args, "lastCol")?;
+            let sources: Vec<Option<u32>> = args
+                .get("sources")
+                .and_then(|v| v.as_array())
+                .map(|list| list.iter().map(|v| v.as_u64().map(|n| n as u32)).collect())
+                .unwrap_or_default();
+            with_wb(|wb| {
+                wb.reorder_rows(idx, first_row, last_row, first_col, last_col, &sources)?;
+                let update = finish_structural(wb, idx)?;
+                to_value(&update)
+            })
+        }
+
+        "set_color_rules" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let rules: Vec<model::color_rule::ColorRule> =
+                serde_json::from_value(args.get("rules").cloned().unwrap_or(json!([])))
+                    .map_err(|e| format!("Bad rules: {}", e))?;
+            with_wb(|wb| {
+                if idx >= wb.sheets.len() {
+                    return Err("Sheet index out of bounds".to_string());
+                }
+                let clean = model::color_rule::normalize_rules(rules)?;
+                let before = wb.sheets[idx].clone();
+                wb.sheets[idx].color_rules = clean;
+                wb.sheets[idx].rules_changed = true;
+                let after = wb.sheets[idx].clone();
+                wb.undo_redo.push(Action::Snapshot {
+                    sheet_idx: idx,
+                    before: Box::new(before),
+                    after: Box::new(after),
+                });
+                to_value(&base_update(&wb.sheets[idx], false))
+            })
+        }
+
+        "set_validations" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let validations: Vec<model::validation::DataValidation> =
+                serde_json::from_value(args.get("validations").cloned().unwrap_or(json!([])))
+                    .map_err(|e| format!("Bad input checks: {}", e))?;
+            with_wb(|wb| {
+                if idx >= wb.sheets.len() {
+                    return Err("Sheet index out of bounds".to_string());
+                }
+                let clean = model::validation::normalize_validations(validations)?;
+                let before = wb.sheets[idx].clone();
+                wb.sheets[idx].validations = clean;
+                wb.sheets[idx].validations_changed = true;
+                let after = wb.sheets[idx].clone();
+                wb.undo_redo.push(Action::Snapshot {
+                    sheet_idx: idx,
+                    before: Box::new(before),
+                    after: Box::new(after),
+                });
+                to_value(&base_update(&wb.sheets[idx], false))
+            })
+        }
+
+        "set_comment" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let row = num(args, "row")?;
+            let col = num(args, "col")?;
+            let text = text(args, "text");
+            with_wb(|wb| {
+                if idx >= wb.sheets.len() {
+                    return Err("Sheet index out of bounds".to_string());
+                }
+                let before = wb.sheets[idx].clone();
+                let author = before
+                    .comment_at(row, col)
+                    .map(|c| c.author.clone())
+                    .filter(|a| !a.trim().is_empty())
+                    .unwrap_or_else(|| "Ledge".to_string());
+                wb.sheets[idx].set_comment(row, col, &text, &author);
+                let after = wb.sheets[idx].clone();
+                wb.undo_redo.push(Action::Snapshot {
+                    sheet_idx: idx,
+                    before: Box::new(before),
+                    after: Box::new(after),
+                });
+                to_value(&base_update(&wb.sheets[idx], false))
+            })
+        }
+
+        "validation_marks" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let first_row = num(args, "firstRow")?;
+            let last_row = num(args, "lastRow")?;
+            let first_col = num(args, "firstCol")?;
+            let last_col = num(args, "lastCol")?;
+            with_wb(|wb| {
+                to_value(&model::validation::broken_cells_in_rect(
+                    wb, idx, first_row, last_row, first_col, last_col,
+                ))
+            })
+        }
+
+        "validation_info" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let row = num(args, "row")?;
+            let col = num(args, "col")?;
+            with_wb(|wb| to_value(&model::validation::info_at(wb, idx, row, col)))
+        }
+
+        "validation_list" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let row = num(args, "row")?;
+            let col = num(args, "col")?;
+            with_wb(|wb| to_value(&model::validation::list_at(wb, idx, row, col)))
+        }
+
+        "conditional_styles" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let first_row = num(args, "firstRow")?;
+            let last_row = num(args, "lastRow")?;
+            let first_col = num(args, "firstCol")?;
+            let last_col = num(args, "lastCol")?;
+            with_wb(|wb| {
+                to_value(&model::color_rule::styles_in_rect(
+                    wb,
+                    idx,
+                    first_row,
+                    last_row,
+                    first_col,
+                    last_col,
+                ))
+            })
+        }
+
+        "set_filter" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let range = text(args, "range");
+            let columns: Vec<model::filter::FilterColumn> =
+                serde_json::from_value(args.get("columns").cloned().unwrap_or(json!([])))
+                    .map_err(|e| format!("Bad filter: {}", e))?;
+            with_wb(|wb| {
+                if idx >= wb.sheets.len() {
+                    return Err("Sheet index out of bounds".to_string());
+                }
+                let (clean_range, clean_columns) = model::filter::normalize_filter(&range, columns)?;
+                let before = wb.sheets[idx].clone();
+                wb.sheets[idx].filter_range = clean_range;
+                wb.sheets[idx].filter_columns = clean_columns;
+                wb.sheets[idx].filter_changed = true;
+                let after = wb.sheets[idx].clone();
+                wb.undo_redo.push(Action::Snapshot {
+                    sheet_idx: idx,
+                    before: Box::new(before),
+                    after: Box::new(after),
+                });
+                to_value(&base_update(&wb.sheets[idx], false))
+            })
+        }
+
+        "clear_filter" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            with_wb(|wb| {
+                if idx >= wb.sheets.len() {
+                    return Err("Sheet index out of bounds".to_string());
+                }
+                if !wb.sheets[idx].filter_columns.is_empty() {
+                    let before = wb.sheets[idx].clone();
+                    wb.sheets[idx].filter_columns.clear();
+                    wb.sheets[idx].filter_changed = true;
+                    let after = wb.sheets[idx].clone();
+                    wb.undo_redo.push(Action::Snapshot {
+                        sheet_idx: idx,
+                        before: Box::new(before),
+                        after: Box::new(after),
+                    });
+                }
+                to_value(&base_update(&wb.sheets[idx], false))
+            })
+        }
+
+        "filter_values" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let col = num(args, "col")?;
+            with_wb(|wb| {
+                let sheet = wb
+                    .sheets
+                    .get(idx)
+                    .ok_or_else(|| "Sheet index out of bounds".to_string())?;
+                to_value(&model::filter::filter_values(sheet, col))
+            })
+        }
+
+        "filter_hidden" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            with_wb(|wb| {
+                let sheet = wb
+                    .sheets
+                    .get(idx)
+                    .ok_or_else(|| "Sheet index out of bounds".to_string())?;
+                to_value(&model::filter::hidden_rows(sheet))
+            })
+        }
+
+        "sort_range" => {
+            let idx = num(args, "sheetIdx")? as usize;
+            let first_row = num(args, "firstRow")?;
+            let last_row = num(args, "lastRow")?;
+            let first_col = num(args, "firstCol")?;
+            let last_col = num(args, "lastCol")?;
+            let header = args.get("header").and_then(|v| v.as_bool()).unwrap_or(true);
+            let keys: Vec<model::filter::SortKey> =
+                serde_json::from_value(args.get("keys").cloned().unwrap_or(json!([])))
+                    .map_err(|e| format!("Bad sort keys: {}", e))?;
+            with_wb(|wb| {
+                let order = {
+                    let sheet = wb
+                        .sheets
+                        .get(idx)
+                        .ok_or_else(|| "Sheet index out of bounds".to_string())?;
+                    model::filter::sort_order(sheet, first_row, last_row, first_col, last_col, header, &keys)?
+                };
+                let start = if header { first_row + 1 } else { first_row };
+                let sources: Vec<Option<u32>> = order.into_iter().map(Some).collect();
+                wb.reorder_rows(idx, start, last_row, first_col, last_col, &sources)?;
+                let update = finish_structural(wb, idx)?;
+                to_value(&update)
             })
         }
 
@@ -455,9 +735,8 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                     old_cell,
                     new_cell,
                 });
-                let engine = FormulaEngine::new();
                 let mut coords = vec![(row, col)];
-                coords.extend(engine.evaluate_sheet(&mut wb.sheets[idx]));
+                coords.extend(recalc(wb, idx));
                 to_value(&patch_update(&wb.sheets[idx], coords))
             })
         }
@@ -487,9 +766,8 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                     } => {
                         let cell = if undo { old_cell } else { new_cell };
                         restore_cell(&mut wb.sheets[sheet_idx], row, col, cell);
-                        let engine = FormulaEngine::new();
                         let mut coords = vec![(row, col)];
-                        coords.extend(engine.evaluate_sheet(&mut wb.sheets[sheet_idx]));
+                        coords.extend(recalc(wb, sheet_idx));
                         to_value(&patch_update(&wb.sheets[sheet_idx], coords))
                     }
                     Action::SetRange {
@@ -502,8 +780,7 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                             let cell = if undo { old_cell } else { new_cell };
                             restore_cell(&mut wb.sheets[sheet_idx], row, col, cell);
                         }
-                        let engine = FormulaEngine::new();
-                        coords.extend(engine.evaluate_sheet(&mut wb.sheets[sheet_idx]));
+                        coords.extend(recalc(wb, sheet_idx));
                         to_value(&patch_update(&wb.sheets[sheet_idx], coords))
                     }
                     Action::Snapshot {
@@ -516,8 +793,11 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                         } else {
                             (*after).clone()
                         };
-                        let engine = FormulaEngine::new();
-                        engine.evaluate_sheet(&mut wb.sheets[sheet_idx]);
+                        wb.sheets[sheet_idx].rules_changed = true;
+                        wb.sheets[sheet_idx].filter_changed = true;
+                        wb.sheets[sheet_idx].validations_changed = true;
+                        wb.sheets[sheet_idx].comments_changed = true;
+                        recalc(wb, sheet_idx);
                         to_value(&full_update(&wb.sheets[sheet_idx]))
                     }
                 }
@@ -647,8 +927,7 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                     return Err("Sheet index out of bounds".to_string());
                 }
                 wb.active_sheet = idx;
-                let engine = FormulaEngine::new();
-                engine.evaluate_sheet(&mut wb.sheets[idx]);
+                FormulaEngine::new().evaluate_workbook(wb);
                 to_value(&full_update(&wb.sheets[idx]))
             })
         }
@@ -668,6 +947,8 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                 }
                 wb.sheets.push(SheetData::new(name));
                 wb.active_sheet = wb.sheets.len() - 1;
+                // A formula that pointed at a sheet with this name now finds it.
+                FormulaEngine::new().evaluate_workbook(wb);
                 to_value(&summarize(wb))
             })
         }
@@ -683,10 +964,25 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                 if trimmed.is_empty() {
                     return Err("Sheet name cannot be empty".to_string());
                 }
-                if wb.sheets.iter().enumerate().any(|(i, s)| i != idx && s.name == trimmed) {
+                if wb.sheets.iter().enumerate().any(|(i, s)| i != idx && s.name.eq_ignore_ascii_case(&trimmed)) {
                     return Err("A sheet with that name already exists".to_string());
                 }
-                wb.sheets[idx].name = trimmed;
+                // Every formula that points at this sheet follows the new name.
+                let old = wb.sheets[idx].name.clone();
+                if old != trimmed {
+                    for sheet in &mut wb.sheets {
+                        for cell in sheet.cells.values_mut() {
+                            if cell.raw_value.starts_with('=') {
+                                let updated = rename_sheet_in_formula(&cell.raw_value, &old, &trimmed);
+                                if updated != cell.raw_value {
+                                    cell.raw_value = updated;
+                                }
+                            }
+                        }
+                    }
+                    wb.sheets[idx].name = trimmed;
+                    FormulaEngine::new().evaluate_workbook(wb);
+                }
                 to_value(&summarize(wb))
             })
         }
@@ -704,6 +1000,8 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                 if wb.active_sheet >= wb.sheets.len() {
                     wb.active_sheet = wb.sheets.len() - 1;
                 }
+                // Formulas that read the deleted sheet become #REF!.
+                FormulaEngine::new().evaluate_workbook(wb);
                 to_value(&summarize(wb))
             })
         }
@@ -719,6 +1017,8 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                     let sheet = wb.sheets.remove(from);
                     wb.sheets.insert(to, sheet);
                     wb.active_sheet = to;
+                    // A 3D range reads sheets in tab order, so its value may change.
+                    FormulaEngine::new().evaluate_workbook(wb);
                 }
                 to_value(&summarize(wb))
             })
@@ -739,8 +1039,8 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
                         }
                     }
                 }
-                let engine = FormulaEngine::new();
-                engine.evaluate_sheet(sheet);
+                FormulaEngine::new().evaluate_workbook(wb);
+                let sheet = &wb.sheets[idx];
                 to_value(&full_update(sheet))
             })
         }
@@ -919,6 +1219,31 @@ mod tests {
         assert_eq!(fresh["kept"], "", "nothing to keep: {}", fresh);
         let fresh_bytes = b64_decode(fresh["base64"].as_str().expect("base64")).expect("bytes");
         assert!(!read_zip(&fresh_bytes).contains_key("xl/charts/chart1.xml"));
+
+        // A new workbook has no old file to merge with, but its comments still
+        // need their own parts in the saved file.
+        dispatch("new_workbook", &serde_json::Value::Null).expect("new");
+        dispatch("set_comment", &serde_json::json!({ "sheetIdx": 0, "row": 2, "col": 3, "text": "Check & go" })).expect("comment");
+        let saved = dispatch("save_xlsx_bytes", &serde_json::json!({})).expect("save");
+        let bytes = b64_decode(saved["base64"].as_str().expect("base64")).expect("bytes");
+        let out = read_zip(&bytes);
+        assert!(out.contains_key("xl/comments1.xml"), "keys: {:?}", out.keys().collect::<Vec<_>>());
+        assert!(out.contains_key("xl/drawings/vmlDrawing1.vml"), "vml part is in the download");
+        let sheet = String::from_utf8_lossy(&out["xl/worksheets/sheet1.xml"]).to_string();
+        assert!(sheet.contains("<legacyDrawing r:id=\""), "sheet points at the note shapes: {}", sheet);
+        let reopened = crate::xlsx_reader::load_workbook_from_bytes(&bytes, "reopen").expect("reopen");
+        assert_eq!(reopened.sheets[0].comments.len(), 1);
+        assert_eq!(reopened.sheets[0].comments[0].text, "Check & go");
+        assert_eq!(reopened.sheets[0].comments[0].author, "Ledge");
+
+        // Removing the comment removes its parts on the next save.
+        dispatch("set_comment", &serde_json::json!({ "sheetIdx": 0, "row": 2, "col": 3, "text": "" })).expect("remove");
+        let again = dispatch("save_xlsx_bytes", &serde_json::json!({})).expect("save remove");
+        let bytes2 = b64_decode(again["base64"].as_str().expect("base64")).expect("bytes");
+        let out2 = read_zip(&bytes2);
+        assert!(!out2.contains_key("xl/comments1.xml"), "keys: {:?}", out2.keys().collect::<Vec<_>>());
+        let sheet2 = String::from_utf8_lossy(&out2["xl/worksheets/sheet1.xml"]).to_string();
+        assert!(!sheet2.contains("<legacyDrawing"), "sheet: {}", sheet2);
     }
 
     #[test]

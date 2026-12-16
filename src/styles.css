@@ -767,6 +767,8 @@ html.theme-fade *::after {
 }
 .settings-btn:hover { background: var(--accent-light); }
 .settings-btn-primary { background: var(--accent-color); border-color: var(--accent-color); color: #fff; }
+.settings-support { margin-top: 12px; font-size: 12px; opacity: 0.72; }
+.settings-support a { color: var(--accent-color); text-decoration: underline; }
 [data-theme='light'] .settings-dialog { box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2); }
 
 /* ================= Command palette (Ctrl+K) ================= */
@@ -840,6 +842,7 @@ html.theme-fade *::after {
 }
 
 /* ============ In-app popups: file browser, ask, tell ============ */
+.dlg-overlay[hidden] { display: none; }
 .dlg-overlay {
   position: fixed;
   inset: 0;
@@ -864,6 +867,18 @@ html.theme-fade *::after {
   box-shadow: 0 16px 40px rgba(20, 18, 14, 0.35);
 }
 .dlg-title { font-size: 14px; font-weight: 600; }
+.comment-text {
+  width: 100%;
+  min-height: 92px;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+  color: var(--text-main);
+  background: var(--panel-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
 .dlg-bar { display: flex; align-items: center; gap: 6px; }
 .dlg-mini {
   height: 24px;
@@ -963,6 +978,169 @@ html.theme-fade *::after {
 .dlg-btn-primary { background: var(--accent-color); border-color: var(--accent-color); color: #f6f1e5; }
 .dlg-btn-primary:hover { filter: brightness(1.1); }
 .dlg-ask { width: 380px; }
+
+/* Colour rules dialog (Format > Colour rules). */
+.cf-box { width: 620px; }
+.cf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 34vh;
+  overflow-y: auto;
+  background: var(--bg-dark);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px;
+}
+.cf-empty { margin: 0; padding: 10px; font-size: 12px; color: var(--text-muted); }
+.cf-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--grid-line);
+  font-size: 12px;
+}
+.cf-row:last-child { border-bottom: none; }
+.cf-num { width: 16px; text-align: right; color: var(--text-muted); flex: none; }
+.cf-swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.4);
+}
+.cf-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-mini {
+  height: 22px;
+  padding: 0 7px;
+  flex: none;
+  background: transparent;
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.cf-mini:hover:not(:disabled) { background: var(--accent-light); border-color: var(--accent-color); }
+.cf-mini:disabled { opacity: 0.4; cursor: default; }
+.cf-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--accent-color);
+  border-radius: 6px;
+}
+.cf-editor[hidden] { display: none; }
+.cf-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cf-field { display: flex; align-items: center; gap: 6px; font-size: 12px; flex: 1; min-width: 170px; }
+.cf-field span { white-space: nowrap; color: var(--text-muted); }
+.cf-field input[type='text'],
+.cf-field input[type='number'],
+.cf-field select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  background: var(--bg-dark);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.cf-check { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.cf-check input[type='checkbox'] { width: 14px; height: 14px; }
+.cf-check input[type='color'] {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: transparent;
+}
+.cf-editor-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.cf-error { min-height: 15px; font-size: 12px; color: #e06c75; }
+
+/* Filter popup under a column header arrow. */
+.fp-pop {
+  position: fixed;
+  z-index: 3100;
+  width: 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--panel-bg);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(20, 18, 14, 0.3);
+}
+.fp-title { font-size: 12px; font-weight: 600; }
+.fp-kind, .fp-input {
+  width: 100%;
+  height: 26px;
+  background: var(--bg-dark);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.fp-values {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.fp-values label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.fp-values input { width: 14px; height: 14px; }
+.fp-err { min-height: 0; }
+.fp-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* Sort dialog: one row per key. */
+.sf-box { width: 560px; }
+.sf-keys { display: flex; flex-direction: column; gap: 5px; }
+.sf-row { display: flex; align-items: center; gap: 6px; }
+.sf-row select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  background: var(--bg-dark);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.sf-row input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  background: var(--bg-dark);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.sf-row input[type='color'] {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: transparent;
+}
+.sf-bar { display: flex; }
+.sf-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 
 /* Right-click menu. */
 .ctx-menu {
@@ -1248,18 +1426,57 @@ html.theme-fade *::after {
 .notes-insert:hover { background: var(--accent-light); }
 .notes-where { font-size: 10px; color: var(--text-muted); overflow-wrap: anywhere; }
 
-/* Version history: a slider over the saved copies. */
-.dlg-versions { width: 420px; }
-.vh-slider { width: 100%; margin: 6px 0 4px; accent-color: var(--accent-color); }
-.vh-readout {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 11px;
-  color: var(--text-muted);
-  padding: 0 2px 6px;
-}
+/* Version history: a list of the saved copies, newest first. */
+.dlg-versions { width: 460px; }
+.vh-list { min-height: 0; max-height: 260px; }
+.vh-list:focus { outline: 1px solid var(--accent-color); outline-offset: -1px; }
+.vh-size { margin-left: auto; color: var(--text-muted); }
+.dlg-row.active .vh-size { color: #f6f1e5; }
 .dlg-message { font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+
+/* Input checks: the dialog, the hint under the active cell and the list. */
+.dv-box { width: 640px; max-height: 92vh; overflow-y: auto; }
+.dv-hint {
+  position: fixed;
+  z-index: 3200;
+  max-width: 260px;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.35;
+  background: var(--panel-bg);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(20, 18, 14, 0.25);
+  pointer-events: none;
+}
+.vl-pop {
+  position: fixed;
+  z-index: 3200;
+  width: 200px;
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--panel-bg);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(20, 18, 14, 0.3);
+}
+.vl-item {
+  text-align: left;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.vl-item:hover, .vl-item.active { background: var(--accent-light); }
 
 /* ================= Find & Replace ================= */
 .find-panel {

@@ -1,4 +1,4 @@
-// Version history: pick a saved copy with a slider, then restore it or save it
+// Version history: pick a saved copy from the list, then restore it or save it
 // elsewhere. The copies come from the Rust side; this file only draws the box.
 
 export interface VersionInfo {
@@ -31,15 +31,11 @@ export function openVersionHistory(versions: VersionInfo[], actions: VersionActi
   overlay.className = 'dlg-overlay';
 
   const box = document.createElement('div');
-  box.className = 'dlg-box dlg-ask dlg-versions';
+  box.className = 'dlg-box dlg-versions';
   box.innerHTML = `
     <div class="dlg-title">Version history</div>
-    <p class="dlg-message">One copy is kept after each save. Slide to pick an older one.</p>
-    <input type="range" class="vh-slider" min="0" max="0" value="0" step="1" aria-label="Version time">
-    <div class="vh-readout">
-      <span class="vh-time"></span>
-      <span class="vh-size"></span>
-    </div>
+    <p class="dlg-message">One copy is kept after each save, newest first. Pick a copy, then Restore or Save a copy.</p>
+    <div class="dlg-list vh-list" role="listbox" tabindex="0" aria-label="Saved copies"></div>
     <div class="dlg-footer">
       <span class="dlg-hint"></span>
       <span class="dlg-buttons">
@@ -50,19 +46,50 @@ export function openVersionHistory(versions: VersionInfo[], actions: VersionActi
   overlay.appendChild(box);
   document.body.appendChild(overlay);
 
-  const slider = box.querySelector('.vh-slider') as HTMLInputElement;
-  const timeEl = box.querySelector('.vh-time') as HTMLElement;
-  const sizeEl = box.querySelector('.vh-size') as HTMLElement;
-  slider.max = String(Math.max(0, versions.length - 1));
+  const list = box.querySelector('.vh-list') as HTMLElement;
+  const hint = box.querySelector('.dlg-hint') as HTMLElement;
+  let index = 0;
 
-  let picked = versions[0];
+  const rows = versions.map((version, i) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'dlg-row';
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', 'false');
+    row.innerHTML = `<span class="dlg-row-name">${i === 0 ? '<b>Newest</b> · ' : ''}${timeText(version.time_ms)}</span><span class="vh-size">${sizeText(version.bytes)}</span>`;
+    row.addEventListener('click', () => {
+      pick(i);
+      list.focus();
+    });
+    list.appendChild(row);
+    return row;
+  });
 
-  const show = () => {
-    const index = Math.min(versions.length - 1, Math.max(0, Number(slider.value) || 0));
-    picked = versions[index];
-    timeEl.textContent = `${index === 0 ? 'Newest' : 'Older'}: ${timeText(picked.time_ms)}`;
-    sizeEl.textContent = sizeText(picked.bytes);
-  };
+  function pick(next: number) {
+    index = Math.max(0, Math.min(versions.length - 1, next));
+    rows.forEach((row, i) => {
+      row.classList.toggle('active', i === index);
+      row.setAttribute('aria-selected', String(i === index));
+    });
+    hint.textContent = `Copy ${index + 1} of ${versions.length}`;
+    rows[index].scrollIntoView({ block: 'nearest' });
+  }
+
+  list.addEventListener('keydown', (event) => {
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (step) {
+      event.preventDefault();
+      pick(index + step);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      pick(event.key === 'Home' ? 0 : versions.length - 1);
+    }
+  });
+
+  // Keys inside the box must not reach the grid shortcuts behind it.
+  overlay.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') event.stopPropagation();
+  });
 
   const close = () => {
     document.removeEventListener('keydown', onKey, true);
@@ -76,18 +103,18 @@ export function openVersionHistory(versions: VersionInfo[], actions: VersionActi
     }
   };
 
-  slider.addEventListener('input', show);
   box.querySelector('[data-act="restore"]')?.addEventListener('click', () => {
     close();
-    actions.onRestore(picked);
+    actions.onRestore(versions[index]);
   });
   box.querySelector('[data-act="copy"]')?.addEventListener('click', () => {
     close();
-    actions.onCopy(picked);
+    actions.onCopy(versions[index]);
   });
   overlay.addEventListener('mousedown', (event) => {
     if (event.target === overlay) close();
   });
   document.addEventListener('keydown', onKey, true);
-  show();
+  pick(0);
+  list.focus();
 }

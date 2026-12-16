@@ -55,6 +55,17 @@ export interface MediaDraw {
   video: boolean;
 }
 
+/** What a colour rule shows on one cell. */
+export interface ConditionalStyle {
+  row: number;
+  col: number;
+  fill?: string;
+  font?: string;
+  /** Data bar length, 0 to 1. */
+  bar?: number;
+  bar_color?: string;
+}
+
 export class GridRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -73,6 +84,24 @@ export class GridRenderer {
 
   /** Pictures and videos that sit on a cell (extra A). */
   public mediaFor: ((row: number, col: number) => MediaDraw | null) | null = null;
+
+  /** What a colour rule shows on a cell, or undefined. */
+  public cfFor: ((row: number, col: number) => ConditionalStyle | undefined) | null = null;
+
+  /** True when the cell holds a value that breaks an input check. */
+  public invalidFor: ((row: number, col: number) => boolean) | null = null;
+
+  /** True when the cell has a comment. */
+  public commentFor: ((row: number, col: number) => boolean) | null = null;
+
+  /** True when the active cell has a list check with a dropdown arrow. */
+  public showListArrow = false;
+
+  /** Called once a frame with the rows and columns on screen. */
+  public onVisible: ((range: { firstRow: number; lastRow: number; firstCol: number; lastCol: number }) => void) | null = null;
+
+  /** 0 = no filter arrow, 1 = arrow with no rule, 2 = arrow with a rule. */
+  public filterFor: ((col: number) => 0 | 1 | 2) | null = null;
 
   private wrapCache: Map<string, string[]> = new Map();
   /** Background images from a theme file, as tiling patterns. */
@@ -213,6 +242,22 @@ export class GridRenderer {
     for (let c = 1; c <= this.viewport.freezeCol; c++) cols.push(c);
     for (let c = range.startCol; c <= range.endCol; c++) if (!cols.includes(c)) cols.push(c);
 
+    if (this.onVisible) {
+      let firstRow = range.startRow;
+      let lastRow = range.endRow;
+      let firstCol = range.startCol;
+      let lastCol = range.endCol;
+      for (const r of rows) {
+        if (r < firstRow) firstRow = r;
+        if (r > lastRow) lastRow = r;
+      }
+      for (const c of cols) {
+        if (c < firstCol) firstCol = c;
+        if (c > lastCol) lastCol = c;
+      }
+      this.onVisible({ firstRow, lastRow, firstCol, lastCol });
+    }
+
     const defaultFontSize = this.viewport.defaultFontSize;
 
     // 1. Draw Cell Backgrounds & Content
@@ -239,6 +284,21 @@ export class GridRenderer {
         if (mergeCovered.has(cellKey) || mergeAnchor.has(cellKey)) continue;
 
         const cell = this.getCellData(r, c);
+        const cf = this.cfFor?.(r, c);
+
+        // Colour rule fill and data bar first, so a fill the user set stays on
+        // top of the rule colour, like Excel.
+        if (cf) {
+          if (cf.fill) {
+            this.ctx.fillStyle = cf.fill;
+            this.ctx.fillRect(x, y, cw, rh);
+          }
+          if (cf.bar !== undefined && cf.bar > 0) {
+            const barW = Math.max(1, Math.round((cw - 2) * Math.min(1, cf.bar)));
+            this.ctx.fillStyle = cf.bar_color || '#638EC6';
+            this.ctx.fillRect(x + 1, y + 1, barW, Math.max(1, rh - 2));
+          }
+        }
 
         // Custom Cell Background Color
         if (cell?.format?.bg_color) {
@@ -308,7 +368,10 @@ export class GridRenderer {
               this.ctx.rotate((-rotation * Math.PI) / 180);
               this.ctx.textAlign = 'center';
               this.ctx.textBaseline = 'middle';
-              this.ctx.fillStyle = cell.format?.font_color || (rotationBg ? readableInk(rotationBg) : pal.text);
+              this.ctx.fillStyle =
+                cell.format?.font_color ||
+                cf?.font ||
+                (rotationBg ? readableInk(rotationBg) : pal.text);
               if (cell.evaluated_value && typeof cell.evaluated_value === 'object' && 'Error' in cell.evaluated_value) {
                 this.ctx.fillStyle = rotationBg && isDarkFill(rotationBg) ? LIGHT_ERROR_INK : pal.errorText;
               }
@@ -339,8 +402,11 @@ export class GridRenderer {
             this.ctx.rect(x + 2, y + 1, Math.max(4, clipRight - (x + 2)), rh - 2);
             this.ctx.clip();
 
-            const fillColor = cell.format?.bg_color;
-            this.ctx.fillStyle = cell.format?.font_color || (fillColor ? readableInk(fillColor) : pal.text);
+            const fillColor = cell.format?.bg_color || cf?.fill;
+            this.ctx.fillStyle =
+              cell.format?.font_color ||
+              cf?.font ||
+              (cell.format?.bg_color ? readableInk(cell.format.bg_color) : pal.text);
             if (cell.evaluated_value && typeof cell.evaluated_value === 'object' && 'Error' in cell.evaluated_value) {
               this.ctx.fillStyle = fillColor && isDarkFill(fillColor) ? LIGHT_ERROR_INK : pal.errorText;
             }
@@ -407,6 +473,24 @@ export class GridRenderer {
             this.ctx.restore();
           }
         }
+
+        // A value that breaks an input check gets a red corner mark.
+        if (this.invalidFor?.(r, c)) {
+          const s = Math.min(7, Math.max(4, Math.min(cw, rh) / 3));
+          this.ctx.fillStyle = '#D93025';
+          this.ctx.beginPath();
+          this.ctx.moveTo(x + cw - 1, y + 1);
+          this.ctx.lineTo(x + cw - 1 - s, y + 1);
+          this.ctx.lineTo(x + cw - 1, y + 1 + s);
+          this.ctx.closePath();
+          this.ctx.fill();
+        }
+
+        // A cell comment gets a small amber note dot in the top-right corner.
+        if (this.commentFor?.(r, c)) {
+          this.ctx.fillStyle = '#C07800';
+          this.ctx.fillRect(x + cw - 7, y + 2, 4, 4);
+        }
       }
     }
 
@@ -439,6 +523,26 @@ export class GridRenderer {
       this.ctx.strokeStyle = pal.activeRing;
       this.ctx.lineWidth = 2;
       this.ctx.strokeRect(activeRect.x + 0.5, activeRect.y + 0.5, activeRect.width - 1, activeRect.height - 1);
+
+      // The list arrow on a cell with a list check, like Excel's dropdown.
+      if (this.showListArrow && activeRect.width >= 20) {
+        const bw = Math.min(18, Math.max(12, activeRect.width * 0.28));
+        const bx = activeRect.x + activeRect.width - bw;
+        this.ctx.fillStyle = pal.headerBg;
+        this.ctx.fillRect(bx, activeRect.y + 1, bw - 1, Math.max(4, activeRect.height - 2));
+        this.ctx.strokeStyle = pal.headerLine;
+        this.ctx.lineWidth = 1;
+        this.ctx.strokeRect(bx + 0.5, activeRect.y + 1.5, bw - 2, Math.max(2, activeRect.height - 3));
+        const cx = bx + (bw - 1) / 2;
+        const cy = activeRect.y + activeRect.height / 2;
+        this.ctx.fillStyle = pal.headerTextSelected;
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx - 3.5, cy - 1.5);
+        this.ctx.lineTo(cx + 3.5, cy - 1.5);
+        this.ctx.lineTo(cx, cy + 2.5);
+        this.ctx.closePath();
+        this.ctx.fill();
+      }
 
       // Copy outline (marching ants, no animation to save CPU).
       if (this.copyRange) {
@@ -494,6 +598,19 @@ export class GridRenderer {
       this.ctx.fillStyle = isHeaderSelected ? pal.headerTextSelected : pal.headerText;
       this.ctx.textAlign = 'center';
       this.ctx.fillText(this.selection.indexToCol(c), x + cw / 2, this.viewport.colHeaderHeight / 2);
+
+      const filter = this.filterFor?.(c) ?? 0;
+      if (filter > 0) {
+        const bx = x + cw - 16;
+        const by = this.viewport.colHeaderHeight / 2;
+        this.ctx.fillStyle = filter === 2 ? pal.headerTextSelected : pal.headerText;
+        this.ctx.beginPath();
+        this.ctx.moveTo(bx, by - 2.5);
+        this.ctx.lineTo(bx + 7, by - 2.5);
+        this.ctx.lineTo(bx + 3.5, by + 3);
+        this.ctx.closePath();
+        this.ctx.fill();
+      }
     }
 
     // 5. Draw Row Headers (Left Column: 1, 2, 3...)
@@ -565,6 +682,11 @@ export class GridRenderer {
     if (x + w < this.viewport.rowHeaderWidth || y + h < this.viewport.colHeaderHeight) return;
 
     const cell = this.getCellData(r1, c1);
+    const cf = this.cfFor?.(r1, c1);
+    if (cf?.fill) {
+      this.ctx.fillStyle = cf.fill;
+      this.ctx.fillRect(x, y, w, h);
+    }
     if (cell?.format?.bg_color) {
       this.ctx.fillStyle = cell.format.bg_color;
       this.ctx.fillRect(x, y, w, h);
@@ -588,6 +710,7 @@ export class GridRenderer {
       this.ctx.clip();
       this.ctx.fillStyle =
         cell.format?.font_color ||
+        cf?.font ||
         (cell.format?.bg_color ? readableInk(cell.format.bg_color) : pal.text);
       const isNumber =
         cell.evaluated_value && typeof cell.evaluated_value === 'object' && 'Number' in cell.evaluated_value;

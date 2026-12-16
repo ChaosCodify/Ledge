@@ -1,5 +1,18 @@
 import { Viewport } from './Viewport';
 
+/** F4: flip the $ locks on the A1 reference that ends at the caret.
+ *  A1 -> $A$1 -> A$1 -> $A1 -> A1. Returns the new text and caret, or null. */
+export function cycleRef(text: string, caret: number): [string, number] | null {
+  const before = text.slice(0, caret);
+  const m = before.match(/(^|[^A-Za-z0-9_$.!])(\$?)([A-Za-z]{1,3})(\$?)([1-9][0-9]*)$/);
+  if (!m) return null;
+  // Lock bits: 2 = column, 1 = row. Order: A1, $A$1, A$1, $A1.
+  const next = [3, 2, 0, 1][(m[2] ? 2 : 0) | (m[4] ? 1 : 0)];
+  const ref = (next & 2 ? '$' : '') + m[3] + (next & 1 ? '$' : '') + m[5];
+  const start = caret - (m[2] + m[3] + m[4] + m[5]).length;
+  return [before.slice(0, start) + ref + text.slice(caret), start + ref.length];
+}
+
 export class CellEditor {
   private textarea: HTMLTextAreaElement;
   public isEditing: boolean = false;
@@ -35,6 +48,13 @@ export class CellEditor {
         e.preventDefault();
         this.commit();
         this.onMoveCallback?.('left');
+      } else if (e.key === 'F4' && this.textarea.selectionStart === this.textarea.selectionEnd) {
+        const hit = cycleRef(this.textarea.value, this.textarea.selectionStart);
+        if (hit) {
+          e.preventDefault();
+          this.textarea.value = hit[0];
+          this.textarea.setSelectionRange(hit[1], hit[1]);
+        }
       }
     });
 

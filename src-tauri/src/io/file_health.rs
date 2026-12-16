@@ -29,18 +29,13 @@ pub struct FileHealth {
     pub sheet_settings: u32,
     /// Other parts we do not model, by name. Kept short for the log.
     pub other: Vec<String>,
-}
-
-impl FileHealth {
     /// True when a save would still drop something the user can see or use.
     ///
     /// Every part this scan counts is now copied back by `keep_parts` or
     /// `keep_blocks`, so a save is not lossy and the app asks nothing. The
-    /// question stays in the code for the next part type we find and cannot
-    /// keep: set this back to `true` for that field.
-    pub fn lossy(&self) -> bool {
-        false
-    }
+    /// question stays for the next part type we find and cannot keep: set
+    /// this to `true` in `scan` for that field.
+    pub lossy: bool,
 }
 
 /// Names we write ourselves. Anything else is a part we would drop.
@@ -121,6 +116,8 @@ fn scan<R: std::io::Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>) -> Resul
         health.sheet_settings += settings;
     }
 
+    // Every part counted above is copied back on save. Set true if that changes.
+    health.lossy = false;
     Ok(health)
 }
 
@@ -157,7 +154,7 @@ mod tests {
         assert!(health.macros);
         assert_eq!(health.conditional_formats, 1);
         assert_eq!(health.validations, 1);
-        assert!(!health.lossy(), "everything counted is now kept on save");
+        assert!(!health.lossy, "everything counted is now kept on save");
         let _ = std::fs::remove_file(&path);
     }
 
@@ -170,7 +167,7 @@ mod tests {
         let path = std::env::temp_dir().join("ledger-health-own.xlsx");
         crate::io::xlsx_writer::save_workbook_to_xlsx(&wb, &path.to_string_lossy()).expect("save");
         let health = inspect(&path).expect("inspect");
-        assert!(!health.lossy(), "own file should be clean: {:?}", health);
+        assert!(!health.lossy, "own file should be clean: {:?}", health);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -186,7 +183,7 @@ mod tests {
             ],
         );
         let health = inspect(&path).expect("inspect");
-        assert!(!health.lossy(), "nothing to lose: {:?}", health);
+        assert!(!health.lossy, "nothing to lose: {:?}", health);
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -115,12 +115,23 @@ Make the grid feel like the real thing. Size: L.
 
 Still open in this phase:
 
-- [ ] Unhide one row or column: today the only command shows all of them.
+- [x] Unhide one row or column (2026-12-15): Sheet > Unhide Rows and Unhide
+      Columns show the rows or columns hidden by hand inside the selection
+      (select across them first). Rows hidden by a filter stay hidden until
+      Clear Filter. Show All Hidden Rows and Columns still shows everything.
 - [ ] Ctrl+click multi-range selection.
 - [x] Fill lists: Mon..Sun, Monday..Sunday, Jan..Dec, January..December. Case
       follows the cell you dragged from.
 - [ ] Fill options: custom lists, Ctrl-drag series.
-- [ ] F4 (repeat last action / toggle `$` in a reference).
+- [x] F4 toggles `$` locks in the reference at the cursor while editing a cell
+      or the formula bar (2026-12-15): A1 → $A$1 → A$1 → $A1 → A1; in a range
+      such as A1:B2 it flips the end at the cursor.
+- [x] Shift+click a row or column header extends the selection from the
+      first row or column (fixed 2026-12-16).
+- [x] Hand-hidden rows and columns move with the data on Insert/Delete Row
+      and Column (fixed 2026-12-16); the hidden row no longer stays on the
+      old row number.
+- [ ] F4 repeats the last action.
 - [ ] Hyperlinks: type one, click to open, keep it on save (review L4).
 - [ ] Borders and fill made easy, plus a short list of cell styles (review L5).
 - [ ] Row and column grouping with plus / minus (review L6).
@@ -137,17 +148,32 @@ The features people use daily. Size: L.
 - [x] Remove duplicate rows, compared on the whole selected row, one undo step.
 - [x] Filter rows by the active cell's value in the active column: the other
       rows hide, the header row stays. Data > Clear Filter brings them back.
-- [ ] Multi-level sort (two or more keys, per-column direction).
-- [ ] Filter with a dropdown per column, numeric and text rules (greater than,
-      contains, top N). Today the filter compares one exact value, and its
-      state is not saved in the file.
-- [ ] Conditional formatting: rules (greater, between, text contains, formula),
-      color scale and data bars. A save keeps the rules of an opened file
-      (Phase 12), but Ledge cannot make or edit one yet.
-- [ ] Data validation: list, number range, date. Read and write.
+- [x] Multi-level sort (Phase 18, 2026-12-15): Data > Sort… with up to five
+      keys in order, each A to Z, Z to A, fill colour on top, text colour on
+      top or a custom list; the header row can be kept; one undo step. Sort A
+      to Z / Z to A use the same Rust sort.
+- [x] Filter with a dropdown per column (Phase 18, 2026-12-15): ▼ on each
+      header; tick values (with Blanks), text contains, number greater or less
+      than, top N. Rows hide, they are not deleted; Clear Filter brings them
+      back. State is saved in the file as `autoFilter`; rules Ledge cannot
+      draw are kept as raw XML.
+- [x] Conditional formatting (colour rules, Phase 16): cell rules (greater,
+      less, between, equal, text contains, blank, formula), top and bottom N,
+      two-colour scale and data bars. Format > Colour rules lists, adds, edits,
+      moves, removes and clears them. Read and write `conditionalFormatting`;
+      rules Ledge cannot draw are kept as raw XML with their style.
+- [x] Data validation (Phase 17, 2026-12-15): list from a range or typed
+      values, whole number, decimal, date, time, text length, custom formula,
+      any value; 8 conditions; input hint; error alert (stop, warning,
+      information; never blocks); ▼ list popup; red corner mark on broken
+      cells. Read and write `dataValidation`; rules Ledge cannot draw are kept
+      as raw XML.
 - [ ] Named ranges.
 - [ ] Charts: bar, line, pie on canvas. (Excel has these; this is a gap.)
-- [ ] Cell comments / notes, read and write.
+- [x] Cell comments / notes (2026-12-15): Insert > Comment on this cell…
+      adds, edits or removes a note; amber corner dot; read and write classic
+      `commentsN.xml` with VML note shapes; comments follow row/column moves;
+      threaded comments stay raw (not shown or edited).
 - [ ] Excel tables: banded rows, auto-growing range, `Table1[Price]` (review L1).
 - [ ] Basic pivot table: rows, columns, sum / count / average (review L2).
 - [ ] Filter views: saved filter and sort states per sheet (review L13).
@@ -157,9 +183,11 @@ The features people use daily. Size: L.
 - [ ] Clean Data tool with a preview before apply: trim, numbers stored as text,
       dates, near duplicates (review L15).
 
-Known limit: sort and remove duplicates move the cell text and format, and
-formulas move with their row as text. A formula that points into the sorted
-block keeps its old address; Excel would rewrite it to follow the value.
+Sort and Remove Duplicates: a formula that moves to another row shifts its
+relative row references by the same distance (fixed 2026-12-15, Phase 18
+item). `$` locks stay, sheet names stay as written, and whole-row references
+such as `2:5` move too. A reference that would go above row 1 becomes
+`#REF!`. Links in formulas outside the selected block are not changed.
 
 ## Phase 5 — Formulas — PART DONE
 
@@ -179,7 +207,8 @@ Close the calculation gap. Size: L.
       the approximate match. `FALSE` gives the exact match.
 - [x] Whole column and row ranges: `A:C`, `$B:$B`, `2:5`. They read the used
       part of the sheet, not a million rows.
-- [ ] Cross-sheet references: `Sheet2!A1`.
+- [x] Cross-sheet references: `Sheet2!A1`, `'My Sheet'!B2`, `Sheet1:Sheet3!A1`,
+      missing sheet gives `#REF!`, rename rewrites the formulas (Phase 13).
 - [ ] Array results spill into neighbour cells (`SORT`, `UNIQUE`, `FILTER`).
 - [ ] Function set to about 150 names. First: `SUMPRODUCT`, `LET`, `FILTER`,
       `SORT`, `UNIQUE`, `SEQUENCE` (review L3).
@@ -318,10 +347,12 @@ Size: M.
 - [x] Command palette: Ctrl+K, type a command (extras C). Done 2026-12-11:
       the list is built from the menus, so it never drifts; Enter runs, arrows
       move, Esc closes. (`src/core/CommandPalette.ts`)
-- [x] Local version history: a snapshot per save, time slider (extras D).
+- [x] Local version history: a snapshot per save, pick from a list (extras D).
       Done 2026-12-11. `src-tauri/src/io/versions.rs` keeps 20 copies per
       workbook under app data `versions/<name>-<path hash>/`, newest first. The
-      file dialog shows a slider (Newest/Older + size), Restore and Save a copy.
+      file dialog lists the copies (date, time, size; newest first; click or
+      ArrowUp/ArrowDown/Home/End), Restore and Save a copy. (2026-12-15: the
+      slider became a list.)
       Restore copies the current file to backups first, then reopens it.
       Tests: 4 in `versions.rs` (snapshot, restore, prune, same name apart).
 - [x] Per-cell history: right-click a cell, see every change (extras K).
@@ -480,7 +511,9 @@ PDF. No live co-editing over a LAN or WLAN (it needs a server, discovery and
 conflict handling, and it is not what people are missing). Two people on one
 shared folder get a "someone else saved this file" prompt, nothing more.
 
-**Budget:** JavaScript is at 54.0 kB gzip of the 60 kB cap (after Phase 12).
+**Budget:** JavaScript is at 63.6 kB gzip of the 64 kB cap (after Phase 17;
+the owner raised the cap from 60 kB on 2026-12-15; desktop build, plus a
+1.2 kB lazy chunk; both builds minified with terser).
 Phases 15–20 add
 screen work. The rule holds: logic in Rust, JavaScript only draws and listens.
 If a phase cannot fit, the owner is asked before the cap changes.
@@ -500,7 +533,7 @@ C is in Phase 9, so start Phase 10 with G (self-check), then A (media).
 | A | Media cells | Drop a `.webm`, `.mp4` or image into a cell region. Play it inside the grid. | Notes, receipts, screen clips live next to the numbers. | 10 | [x] |
 | B | Widget cells | A sandboxed panel in a cell that runs a small web app. Example: DOOM on a canvas. | A sheet can hold a simulator, a timer, a puzzle. | 10 | [x] |
 | C | Command palette | Ctrl+K, type any command ("freeze", "date format"). | Fast, keyboard only, no menu hunting. | 10 | [x] |
-| D | Local version history | Every save becomes a snapshot in a hidden folder. Time slider to go back. | No cloud, no account. Undo works across days. | 10 | [x] |
+| D | Local version history | Every save becomes a snapshot in a hidden folder. Pick a copy from a list to go back. | No cloud, no account. Undo works across days. | 10 | [x] |
 | E | Workbook diff | Pick two files. See changed cells only, side by side. | Auditing two versions takes seconds, not an afternoon. | 10 | [x] |
 | F | `=JS()` cells | A cell runs a short JavaScript snippet in a sandbox, offline. | Real logic in a cell without VBA or a macro file. | 10 | [x] |
 | G | Sheet self-check | Mark cells as expected values, press "Run checks". | A budget file can prove its own totals. Good for handovers. | 10 | [x] |
@@ -607,17 +640,26 @@ need the sandbox, and do not serve the "steady and quick on old PCs" promise.
 ### Order change for the near term
 
 1. Keep unknown `.xlsx` parts on save. Today a save can drop charts and macros.
-2. Cross-sheet references (`Sheet2!A1`).
+2. ~~Cross-sheet references (`Sheet2!A1`).~~ Done 2026-12-15 (Phase 13).
 3. Walk through the Tauri window, item by item, by hand.
-4. Fix the Sort and Remove Duplicates formula-reference bug.
-5. Then the earlier order: conditional formatting, filter dropdown, validation,
-   comments, charts.
+4. ~~Fix the Sort and Remove Duplicates formula-reference bug.~~ Done 2026-12-15.
+5. Then the earlier order: ~~conditional formatting~~ (done 2026-12-15),
+   ~~filter dropdown~~ (done 2026-12-15), validation, comments, charts.
 6. Put the cheap extras (command palette, version history, tracer) between the
    big items, so each release feels like progress.
 
 Budget warning: charts, conditional formatting and dropdown filters together will
 use most of the remaining JavaScript headroom. Put logic in Rust; keep JavaScript
-for drawing and input.
+for drawing and input. Colour rules and the filter/sort UI (2026-12-15) brought
+the desktop build to 59.5 kB gzip (plus 1.2 kB lazy chunk), 0.5 kB under the cap.
+Both builds now use terser for minify, which saved about 1.2 kB gzip on the main
+bundle. Cell comments (2026-12-15) brought it to 63.93 kB. After the unhide/F4
+step and removing duplicate log lines: 63.92 kB (+1.2 kB lazy chunk), 5.86 kB
+CSS, 0.08 kB JS left. After the 2026-12-16 fixes (Shift+click headers, hidden
+rows/columns move on insert/delete) and a few more removed error logs: 63.94 kB
+(+1.23 kB lazy chunk), 5.86 kB CSS, 0.06 kB JS left. The next big screen
+feature will not fit without moving code to Rust or trimming old screen code;
+ask the owner before changing the cap.
 
 ## Resource budget (new rule, 2026-12-11)
 
@@ -632,10 +674,11 @@ that is a second app, not a phase.
 
 What we control, and the rules from now on:
 
-- Entire frontend stays under **60 KB gzip JavaScript** and **8 KB gzip CSS**.
-  Measured after the Phase 12 work: 54.0 KB JS, 5.2 KB CSS, so about 6 KB of
-  JavaScript is left. The web build is 51.9 KB JS plus a 4.2 MB engine. Check this every phase. New work goes in Rust when it
-  can.
+- Entire frontend stays under **64 KB gzip JavaScript** and **8 KB gzip CSS**.
+  Measured after the 2026-12-16 fixes: 63.94 KB JS (+1.23 KB lazy chunk),
+  5.86 KB CSS, so 0.06 KB of JavaScript is left. The web build is 61.43 KB JS,
+  5.83 KB CSS plus a 4617 kB engine. Check this every phase. New work goes in
+  Rust when it can.
 - The UI must not block on file work. Edits stay under one frame of work.
 - Startup target: window with a usable grid in under 1 second on that PC, and
   idle CPU near zero (no timers except the autosave one).
@@ -693,10 +736,10 @@ is the only safety net. Do not use Ledge on macro files until this is fixed.
 ## Order of work
 
 Near term, from the 2026-12-11 review: keep unknown file parts on save (Phase 7),
-then cross-sheet references (Phase 5), then a full hand walk of the Tauri window,
-then the Sort formula-reference bug. After that: conditional formatting, filter
-dropdown, validation, comments and charts (Phase 4), with the cheap extras from
-Phase 9 in between.
+then cross-sheet references (Phase 5, done 2026-12-15), then a full hand walk of
+the Tauri window, then the Sort formula-reference bug (done 2026-12-15). After
+that: conditional formatting, filter dropdown, validation, comments and charts
+(Phase 4), with the cheap extras from Phase 9 in between.
 
 Long term: Phases 1, 2 and 6 gave a usable app; Phases 3 and 4 give the Excel feel;
 Phase 5 gives the formulas; Phase 7 makes saving safe; Phase 8 makes it comfortable

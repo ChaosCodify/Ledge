@@ -3,6 +3,9 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { chooseFile, choiceDialog, confirmDialog, showMessage } from './core/FileDialog';
+import { openColorRulesDialog, ColorRuleData, ConditionalStyleData } from './core/ColorRules';
+import { openFilterPopup, openSortDialog, FilterColumnData } from './core/FilterSort';
+import { openValidationDialog, openValidationList, ValidationData, ValidationNote } from './core/Validation';
 import { collectCommands, openCommandPalette } from './core/CommandPalette';
 
 import { logger } from './logger/logger';
@@ -11,7 +14,7 @@ import { initDebugShell } from './core/DebugShell';
 import { Viewport } from './grid/Viewport';
 import { SelectionManager } from './grid/SelectionManager';
 import { GridRenderer, CellRenderData, MediaDraw, formatCellText } from './grid/GridRenderer';
-import { CellEditor } from './grid/CellEditor';
+import { CellEditor, cycleRef } from './grid/CellEditor';
 import { ClipboardManager, PasteCell } from './grid/ClipboardManager';
 import { openFindReplace, FindOptions } from './grid/FindReplace';
 import { buildFillBlock, FillCell, shiftFormula } from './grid/Autofill';
@@ -54,6 +57,13 @@ import {
 } from './core/themes';
 import { SettingsStore, openSettingsDialog, AppSettings } from './core/settings';
 
+interface CommentData {
+  row: number;
+  col: number;
+  text: string;
+  author: string;
+}
+
 interface SheetDataBackend {
   name: string;
   cells: Record<string, {
@@ -82,6 +92,11 @@ interface SheetDataBackend {
   freeze_col?: number;
   merged?: number[][];
   row_breaks?: number[];
+  color_rules?: ColorRuleData[];
+  validations?: ValidationData[];
+  comments?: CommentData[];
+  filter_range?: string;
+  filter_columns?: FilterColumnData[];
 }
 
 /** A small backend patch: sheet info plus only the cells that changed. */
@@ -95,6 +110,12 @@ interface SheetUpdate {
   freeze_col: number;
   merged: number[][];
   row_breaks: number[];
+  color_rules: ColorRuleData[];
+  validations: ValidationData[];
+  comments: CommentData[];
+  filter_range: string;
+  filter_columns: FilterColumnData[];
+  hidden_rows: number[];
   reset: boolean;
   cells: Array<{ row: number; col: number; cell: any }>;
   removed: Array<[number, number]>;
@@ -112,6 +133,7 @@ interface FileHealth {
   conditional_formats: number;
   validations: number;
   other: string[];
+  lossy: boolean;
 }
 
 /** Parts the desktop app copies back on save (Phase 12). */
@@ -124,6 +146,10 @@ function describeKept(health: FileHealth | null): string {
   add(health.charts, 'chart', 'charts');
   add(health.comments, 'comment', 'comments');
   add(health.tables, 'table', 'tables');
+  add(health.conditional_formats, 'colour rule set', 'colour rule sets');
+  add(health.validations, 'input check', 'input checks');
+  add(health.pivots, 'pivot table', 'pivot tables');
+  add(health.threaded_comments, 'Excel 365 comment', 'Excel 365 comments');
   return parts.join(', ');
 }
 
@@ -133,7 +159,7 @@ interface SaveReport {
   notes: string[];
 }
 
-/** Parts a save still drops, e.g. "2 conditional formats". */
+/** Parts a save still drops, e.g. "2 data validations". */
 function describeHealth(health: FileHealth | null): string {
   if (!health) return '';
   const parts: string[] = [];
@@ -141,7 +167,6 @@ function describeHealth(health: FileHealth | null): string {
     if (count > 0) parts.push(`${count} ${count === 1 ? one : many}`);
   };
   add(health.pivots, 'pivot table', 'pivot tables');
-  add(health.conditional_formats, 'conditional format', 'conditional formats');
   add(health.validations, 'data validation', 'data validations');
   add(health.threaded_comments, 'Excel 365 comment', 'Excel 365 comments');
   // Ledge saves .xlsx only, so a macro cannot go back into the file yet.
@@ -207,6 +232,23 @@ class App {
   private notebook: Notebook = emptyNotebook();
   /** Cells of this sheet that carry a picture or video, for the grid. */
   private mediaIndex = new Map<string, MediaItem>();
+  /** Rule colours for the cells of the last visible range, from Rust. */
+  private cfStyles = new Map<string, ConditionalStyleData>();
+  private cfVersion = 0;
+  private cfKey = '';
+  private cfBusy = false;
+  private cfRequest = 0;
+  /** Input-check marks (red corner) for the cells on screen, and the active cell note. */
+  private vMarks = new Set<string>();
+  private vVersion = 0;
+  private vKey = '';
+  private vNote: ValidationNote | null = null;
+  private vNoteKey = '';
+  private vNoteSeq = 0;
+  private validationHint: HTMLElement | null = null;
+  /** Rows hidden by the sheet filter, and rows hidden by hand. */
+  private hiddenFilter = new Set<number>();
+  private hiddenUser = new Set<number>();
 
   constructor() {
     this.canvas = document.getElementById('grid-canvas') as HTMLCanvasElement;
@@ -228,6 +270,14 @@ class App {
       (row, col) => this.getCellData(row, col)
     );
     this.renderer.mediaFor = (row, col) => this.mediaFor(row, col);
+    this.renderer.cfFor = (row, col) => this.cfStyles.get(`${row},${col}`);
+    this.renderer.onVisible = (range) => {
+      this.ensureConditionalStyles(range);
+      this.ensureValidationMarks(range);
+    };
+    this.renderer.filterFor = (col) => this.filterStateFor(col);
+    this.renderer.invalidFor = (row, col) => this.vMarks.has(`${row},${col}`);
+    this.renderer.commentFor = (row, col) => !!this.sheetData?.comments?.some((c) => c.row === row && c.col === col);
     // A picture that finishes loading must repaint the cell it sits on.
     setMediaReadyHandler(() => this.renderer.render());
 
@@ -276,7 +326,6 @@ class App {
       this.renderSheetTabs(summary.sheet_names, summary.active_sheet);
       await this.loadSheetData(this.activeSheetIndex);
     } catch (err) {
-      console.error('Failed to load workbook info', err);
       logger.error('Failed to load workbook info :: ' + JSON.stringify(err));
     }
   }
@@ -313,7 +362,7 @@ class App {
           event.preventDefault();
           void this.confirmClose();
         })
-        .catch((err) => logger.warn('Close guard unavailable', err));
+        .catch(() => undefined);
     } catch {
       // No window API outside Tauri.
     }
@@ -367,9 +416,8 @@ class App {
       this.closingAllowed = true;
       try {
         await getCurrentWindow().close();
-      } catch (closeErr) {
+      } catch {
         // A polite close was refused. The user already agreed, so force it.
-        logger.warn('Polite close refused, forcing it', closeErr);
         await getCurrentWindow().destroy();
       }
     } catch (err) {
@@ -386,10 +434,9 @@ class App {
     window.setTimeout(() => {
       void (async () => {
         try {
-          const path: string = await invoke('save_debug_log', { content: logger.toText() });
-          logger.success(`AUTO-DUMPED ${logger.length} LOGS -> ${path}`);
-        } catch (err) {
-          console.error('auto-dump failed', err);
+          await invoke('save_debug_log', { content: logger.toText() });
+        } catch {
+          // The debug log is optional.
         }
       })();
     }, 5000);
@@ -517,7 +564,6 @@ class App {
     this.dirty = false;
     this.updateTitle();
     this.statusText.textContent = 'This is a sample. File > Open, or drop an .xlsx here.';
-    logger.user('This is a sample sheet. Use File > Open, or drop an .xlsx file on the window.');
     this.updateUI();
     await invoke('clear_recovery').catch(() => undefined);
   }
@@ -611,7 +657,37 @@ class App {
       this.updateUI();
     } catch (err) {
       logger.error('Failed to edit cells', err);
-      console.error(err);
+    }
+  }
+
+  /**
+   * Sort and Remove Duplicates: move rows inside a block in Rust.
+   * `sources[i]` is the 1-based row that goes to `firstRow + i`, or null when
+   * that place is cleared. Rust moves cells and fixes the moved formulas.
+   */
+  private async reorderRows(
+    firstRow: number,
+    lastRow: number,
+    firstCol: number,
+    lastCol: number,
+    sources: Array<number | null>
+  ): Promise<boolean> {
+    try {
+      const update: SheetUpdate = await invoke('reorder_rows', {
+        sheetIdx: this.activeSheetIndex,
+        firstRow,
+        lastRow,
+        firstCol,
+        lastCol,
+        sources,
+      });
+      this.applyUpdate(update);
+      this.markDirty();
+      this.updateUI();
+      return true;
+    } catch (err) {
+      logger.error('Failed to move rows', err);
+      return false;
     }
   }
 
@@ -629,16 +705,18 @@ class App {
     await this.editCells(edits);
   }
 
-  private selectColumn(col: number) {
+  private selectColumn(col: number, extend = false) {
     const lastRow = Math.max(1, this.sheetData?.max_row ?? 1);
-    this.selection.setRange(1, col, lastRow, col);
+    const a = extend ? this.selection.selectionStartCol : col;
+    this.selection.setRange(1, Math.min(a, col), lastRow, Math.max(a, col));
     this.ensureVisible();
     this.updateUI();
   }
 
-  private selectRow(row: number) {
+  private selectRow(row: number, extend = false) {
     const lastCol = Math.max(1, this.sheetData?.max_col ?? 1);
-    this.selection.setRange(row, 1, row, lastCol);
+    const a = extend ? this.selection.selectionStartRow : row;
+    this.selection.setRange(Math.min(a, row), 1, Math.max(a, row), lastCol);
     this.ensureVisible();
     this.updateUI();
   }
@@ -939,7 +1017,7 @@ class App {
           window.clearTimeout(timer);
           timer = window.setTimeout(() => void save(), 400);
         })
-        .catch((err) => logger.warn('Window size watch unavailable', err));
+        .catch(() => undefined);
     } catch {
       // No window API outside Tauri.
     }
@@ -949,7 +1027,7 @@ class App {
     try {
       const win = getCurrentWindow();
       const run = (task: () => Promise<void>) => {
-        void task().catch((err) => logger.warn('Window action failed', err));
+        void task().catch(() => undefined);
       };
       document.getElementById('win-min')?.addEventListener('click', () => run(() => win.minimize().then(() => undefined)));
       document.getElementById('win-max')?.addEventListener('click', () => run(() => win.toggleMaximize().then(() => undefined)));
@@ -1040,7 +1118,6 @@ class App {
       }
       this.themes = [...BUILT_IN_THEMES, ...loaded];
       this.applySettings(this.settingsStore.value);
-      logger.info(`Themes ready: ${this.themes.length} total, ${loaded.length} from files`);
     } catch (err) {
       logger.warn('Could not read theme files', err);
     }
@@ -1078,7 +1155,6 @@ class App {
     try {
       await invoke('write_text_file', { path, contents: themeToJson(theme) });
       this.statusText.textContent = `Theme saved: ${path}`;
-      logger.success(`Theme exported: ${path}`);
     } catch (err) {
       await showMessage(`Could not save the theme: ${err}`, 'Theme export');
     }
@@ -1160,9 +1236,12 @@ class App {
     try {
       this.statusText.textContent = 'Loading sheet...';
       const data: SheetDataBackend = await invoke('get_sheet_data', { sheetIdx: index });
-      this.viewport.clearHiddenRows();
       this.viewport.clearHiddenCols();
       this.sheetData = data;
+      this.hiddenUser.clear();
+      this.hiddenFilter = new Set(await invoke<number[]>('filter_hidden', { sheetIdx: index }));
+      this.refreshHidden();
+      this.resetConditional();
       this.activeSheetName = data.name || 'Sheet1';
       this.applySheetLayout(data);
       this.buildMediaIndex();
@@ -1171,11 +1250,9 @@ class App {
       this.statusText.textContent = 'Ready';
       this.updateUI();
       this.updateTitle();
-      logger.info(`Loaded sheet "${data.name}" (${data.max_row}x${data.max_col})`);
     } catch (err) {
       this.statusText.textContent = `Error: ${err}`;
       logger.error(`Failed to load sheet ${index} :: ${JSON.stringify(err)}`, err);
-      console.error(err);
     }
   }
 
@@ -1207,6 +1284,11 @@ class App {
         freeze_col: update.freeze_col,
         merged: update.merged,
         row_breaks: update.row_breaks,
+        color_rules: update.color_rules,
+        validations: update.validations,
+        comments: update.comments,
+        filter_range: update.filter_range,
+        filter_columns: update.filter_columns,
       };
     } else {
       const data = this.sheetData;
@@ -1229,11 +1311,286 @@ class App {
       data.freeze_col = update.freeze_col;
       data.merged = update.merged;
       data.row_breaks = update.row_breaks;
+      data.color_rules = update.color_rules;
+      data.validations = update.validations;
+      data.comments = update.comments;
+      data.filter_range = update.filter_range;
+      data.filter_columns = update.filter_columns;
+      this.hiddenFilter = new Set(update.hidden_rows);
+      this.refreshHidden();
       // Most edits keep the layout, so skip the rebuild of the pixel caches.
-      if (!layoutChanged) return;
+      if (!layoutChanged) {
+        this.resetConditional();
+        this.renderer.render();
+        return;
+      }
     }
     this.activeSheetName = update.name || 'Sheet1';
     this.applySheetLayout(this.sheetData);
+    if (update.reset || !this.sheetData) {
+      this.hiddenFilter = new Set(update.hidden_rows);
+      this.refreshHidden();
+    }
+    this.resetConditional();
+    this.renderer.render();
+  }
+
+  /** Drop the cached rule colours and ask for them again for the cells on screen. */
+  private resetConditional() {
+    this.cfVersion++;
+    this.cfRequest++;
+    this.cfStyles.clear();
+    this.cfKey = '';
+    this.cfBusy = false;
+    this.vVersion++;
+    this.vKey = '';
+    this.vMarks.clear();
+    this.vNoteKey = '';
+    this.vNote = null;
+    this.renderer.showListArrow = false;
+    this.hideValidationHint();
+  }
+
+  /** Ask Rust what the rules show on the cells on screen, once per view. */
+  private ensureConditionalStyles(range: { firstRow: number; lastRow: number; firstCol: number; lastCol: number }) {
+    const key = `${this.cfVersion}:${range.firstRow}:${range.lastRow}:${range.firstCol}:${range.lastCol}`;
+    if (key === this.cfKey || this.cfBusy) return;
+    this.cfKey = key;
+    this.cfBusy = true;
+    const request = ++this.cfRequest;
+    const version = this.cfVersion;
+    const sheetIdx = this.activeSheetIndex;
+    // Leave the render frame before the call, so scrolling stays smooth.
+    window.setTimeout(() => {
+      void invoke<ConditionalStyleData[]>('conditional_styles', { sheetIdx, ...range })
+        .then((list) => {
+          if (request !== this.cfRequest) return;
+          this.cfBusy = false;
+          if (version !== this.cfVersion || sheetIdx !== this.activeSheetIndex) {
+            this.cfKey = '';
+            return;
+          }
+          this.cfStyles.clear();
+          for (const style of list) this.cfStyles.set(`${style.row},${style.col}`, style);
+          this.renderer.render();
+        })
+        .catch(() => {
+          if (request !== this.cfRequest) return;
+          this.cfBusy = false;
+          this.cfKey = '';
+        });
+    }, 0);
+  }
+
+  /** Ask Rust which cells on screen break an input check, once per view. */
+  private ensureValidationMarks(range: { firstRow: number; lastRow: number; firstCol: number; lastCol: number }) {
+    const key = `${this.vVersion}:${range.firstRow}:${range.lastRow}:${range.firstCol}:${range.lastCol}`;
+    if (key === this.vKey) return;
+    this.vKey = key;
+    const version = this.vVersion;
+    void invoke<[number, number][]>('validation_marks', {
+      sheetIdx: this.activeSheetIndex,
+      ...range,
+    })
+      .then((list) => {
+        if (version !== this.vVersion) return;
+        this.vMarks = new Set(list.map(([row, col]) => `${row},${col}`));
+        this.renderer.render();
+      })
+      .catch(() => {
+        if (version === this.vVersion) this.vKey = '';
+      });
+  }
+
+  /** Ask Rust for the list arrow and the messages of the active cell. */
+  private refreshValidationNote() {
+    if (!this.sheetData) return;
+    const row = this.selection.activeRow;
+    const col = this.selection.activeCol;
+    const key = `${this.activeSheetIndex}:${row}:${col}`;
+    if (key === this.vNoteKey) return;
+    this.vNoteKey = key;
+    this.vNote = null;
+    this.renderer.showListArrow = false;
+    this.hideValidationHint();
+    const seq = ++this.vNoteSeq;
+    void invoke<ValidationNote>('validation_info', { sheetIdx: this.activeSheetIndex, row, col })
+      .then((note) => {
+        if (seq !== this.vNoteSeq || key !== this.vNoteKey) return;
+        this.vNote = note;
+        this.renderer.showListArrow = !!note.has_list;
+        this.showValidationHint(note);
+        this.renderer.render();
+      })
+      .catch(() => undefined);
+  }
+
+  /** The input hint for the active cell, near the cell like Excel's note. */
+  private showValidationHint(note: ValidationNote) {
+    if (!note.show_input || (!note.prompt && !note.prompt_title)) {
+      this.hideValidationHint();
+      return;
+    }
+    if (!this.validationHint) {
+      const el = document.createElement('div');
+      el.className = 'dv-hint';
+      document.body.appendChild(el);
+      this.validationHint = el;
+    }
+    const el = this.validationHint;
+    el.textContent = [note.prompt_title, note.prompt].filter(Boolean).join('\n');
+    el.hidden = false;
+    const box = this.canvas.getBoundingClientRect();
+    const cell = this.viewport.getCellRect(this.selection.activeRow, this.selection.activeCol);
+    const left = Math.min(window.innerWidth - 260, Math.max(8, box.left + cell.x));
+    let top = box.top + cell.y + cell.height + 6;
+    if (top + 70 > window.innerHeight) top = Math.max(8, box.top + cell.y - 66);
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }
+
+  private hideValidationHint() {
+    if (this.validationHint) this.validationHint.hidden = true;
+  }
+
+  /** After an edit: a broken value gets the rule's error alert as a toast. */
+  private async warnIfBroken(row: number, col: number) {
+    try {
+      const note = await invoke<ValidationNote>('validation_info', { sheetIdx: this.activeSheetIndex, row, col });
+      if (!note.broken || !note.show_error) return;
+      const who =
+        note.error_title ||
+        (note.error_style === 'warning' ? 'Warning' : note.error_style === 'information' ? 'Note' : 'Not allowed');
+      this.statusText.textContent = `${who}: ${note.error}`;
+    } catch {
+      // The red mark already shows on the cell.
+    }
+  }
+
+  /** The list dropdown for the active cell, under its arrow. */
+  private async openValidationList() {
+    const row = this.selection.activeRow;
+    const col = this.selection.activeCol;
+    try {
+      const options = await invoke<string[]>('validation_list', { sheetIdx: this.activeSheetIndex, row, col });
+      if (!options.length) {
+        this.statusText.textContent = 'This list has no items yet';
+        return;
+      }
+      const rect = this.viewport.getCellRect(row, col);
+      const box = this.canvas.getBoundingClientRect();
+      const current = this.getCellData(row, col)?.raw_value ?? '';
+      openValidationList({
+        left: box.left + rect.x,
+        top: box.top + rect.y + rect.height + 2,
+        options,
+        current,
+        onPick: (value) => {
+          void this.commitCellValue(row, col, value);
+        },
+      });
+    } catch (err) {
+      logger.error('Could not read the list', err);
+    }
+  }
+
+  /** Data > Input checks: list, add, edit and remove the rules of this sheet. */
+  private openValidationDialog() {
+    const rules = (this.sheetData?.validations ?? []).map((rule) => ({ ...rule }));
+    const r = this.getRange();
+    const col = (c: number) => this.selection.indexToCol(c);
+    const start = `${col(r.minCol)}${r.minRow}`;
+    const end = `${col(r.maxCol)}${r.maxRow}`;
+    const selection = start === end ? start : `${start}:${end}`;
+    openValidationDialog({
+      title: `Input checks — ${this.activeSheetName}`,
+      rules,
+      selection,
+      onApply: async (next) => {
+        const update: SheetUpdate = await invoke('set_validations', {
+          sheetIdx: this.activeSheetIndex,
+          validations: next,
+        });
+        this.applyUpdate(update);
+        this.markDirty();
+        this.updateUI();
+        const count = next.length;
+        this.statusText.textContent =
+          count === 0 ? 'Input checks cleared' : `Saved ${count} input check${count === 1 ? '' : 's'}`;
+      },
+    });
+  }
+
+  /** Insert > Comment: add, change or remove the note on the active cell. */
+  private openCommentDialog() {
+    const dlg = document.getElementById('comment-dialog') as HTMLElement;
+    const box = document.getElementById('comment-text') as HTMLTextAreaElement;
+    const row = this.selection.activeRow;
+    const col = this.selection.activeCol;
+    const existing = (this.sheetData?.comments ?? []).find((c) => c.row === row && c.col === col);
+    (document.getElementById('comment-cell') as HTMLElement).textContent = `${this.selection.indexToCol(col)}${row}`;
+    box.value = existing?.text ?? '';
+    dlg.hidden = false;
+    box.focus();
+    box.select();
+    const finish = () => {
+      dlg.hidden = true;
+    };
+    const apply = async (text: string) => {
+      finish();
+      try {
+        const update: SheetUpdate = await invoke('set_comment', { sheetIdx: this.activeSheetIndex, row, col, text });
+        this.applyUpdate(update);
+        this.markDirty();
+        this.updateUI();
+        this.statusText.textContent = text.trim() ? 'Comment saved' : 'Comment removed';
+      } catch (err) {
+        logger.error('Could not save the comment', err);
+        this.statusText.textContent = String(err);
+      }
+    };
+    (document.getElementById('comment-save') as HTMLButtonElement).onclick = () => void apply(box.value);
+    (document.getElementById('comment-delete') as HTMLButtonElement).onclick = () => void apply('');
+    (document.getElementById('comment-cancel') as HTMLButtonElement).onclick = finish;
+    dlg.onmousedown = (e) => {
+      if (e.target === dlg) finish();
+    };
+    dlg.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finish();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        void apply(box.value);
+      }
+    };
+  }
+
+  /** Format > Colour rules: list, add, edit and remove the rules of this sheet. */
+  private openColorRules() {
+    const rules = (this.sheetData?.color_rules ?? []).map((rule) => ({ ...rule }));
+    const r = this.getRange();
+    const col = (c: number) => this.selection.indexToCol(c);
+    const start = `${col(r.minCol)}${r.minRow}`;
+    const end = `${col(r.maxCol)}${r.maxRow}`;
+    const selection = start === end ? start : `${start}:${end}`;
+    openColorRulesDialog({
+      title: `Colour rules — ${this.activeSheetName}`,
+      rules,
+      selection,
+      onApply: async (next) => {
+        const update: SheetUpdate = await invoke('set_color_rules', {
+          sheetIdx: this.activeSheetIndex,
+          rules: next,
+        });
+        this.applyUpdate(update);
+        this.markDirty();
+        this.updateUI();
+        const count = next.length;
+        this.statusText.textContent = count === 0 ? 'Colour rules cleared' : `Saved ${count} colour rule${count === 1 ? '' : 's'}`;
+      },
+    });
   }
 
   /** Replace this sheet's manual page breaks. Rows are 1-based. */
@@ -1284,15 +1641,19 @@ class App {
       switch (action) {
         case 'insert-row':
           update = await invoke('insert_rows', { sheetIdx, at: r.minRow, count: rows });
+          this.shiftHidden(true, r.minRow, rows, true);
           break;
         case 'delete-row':
           update = await invoke('delete_rows', { sheetIdx, at: r.minRow, count: rows });
+          this.shiftHidden(true, r.minRow, rows, false);
           break;
         case 'insert-col':
           update = await invoke('insert_cols', { sheetIdx, at: r.minCol, count: cols });
+          this.shiftHidden(false, r.minCol, cols, true);
           break;
         case 'delete-col':
           update = await invoke('delete_cols', { sheetIdx, at: r.minCol, count: cols });
+          this.shiftHidden(false, r.minCol, cols, false);
           break;
         case 'merge':
           update = await invoke('merge_cells', {
@@ -1385,38 +1746,7 @@ class App {
     return headerCells > 0 && numbersBelow > 0;
   }
 
-  /** Sort key: numbers before text, TRUE/FALSE after text, empty cells last. */
-  private sortKey(cell: CellRenderData | undefined): { kind: number; num: number; text: string } {
-    const raw = cell?.raw_value ?? '';
-    if (!cell || raw === '') return { kind: 3, num: 0, text: '' };
-    const ev = cell.evaluated_value;
-    if (ev && typeof ev === 'object' && 'Number' in ev) return { kind: 0, num: ev.Number, text: '' };
-    if (ev && typeof ev === 'object' && 'Boolean' in ev) return { kind: 2, num: ev.Boolean ? 1 : 0, text: '' };
-    return { kind: 1, num: 0, text: formatCellText(cell).toLowerCase() };
-  }
-
-  private compareSortKeys(
-    a: { kind: number; num: number; text: string },
-    b: { kind: number; num: number; text: string },
-    descending: boolean
-  ): number {
-    // Empty cells stay at the bottom in Excel, whichever way we sort.
-    if (a.kind === 3 && b.kind === 3) return 0;
-    if (a.kind === 3) return 1;
-    if (b.kind === 3) return -1;
-    let result: number;
-    if (a.kind !== b.kind) {
-      result = a.kind - b.kind;
-    } else if (a.kind === 0) {
-      result = a.num - b.num;
-    } else if (a.kind === 2) {
-      result = a.num - b.num;
-    } else {
-      result = a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
-    }
-    return descending ? -result : result;
-  }
-
+  /** Sort A to Z or Z to A by the active column; Rust does the order. */
   private async sortSelection(descending: boolean) {
     const r = this.getRange();
     if (r.maxRow <= r.minRow) {
@@ -1424,42 +1754,28 @@ class App {
       return;
     }
     const header = this.looksLikeHeader(r);
-    const startRow = header ? r.minRow + 1 : r.minRow;
-    if (startRow >= r.maxRow) {
+    if (header && r.minRow + 1 >= r.maxRow) {
       this.statusText.textContent = 'Nothing to sort below the header';
       return;
     }
     const keyCol = Math.min(Math.max(this.selection.activeCol, r.minCol), r.maxCol);
-    const keyIndex = keyCol - r.minCol;
-
-    const rows: Array<Array<{ raw: string; format?: Record<string, unknown>; key: { kind: number; num: number; text: string } }>> = [];
-    for (let row = startRow; row <= r.maxRow; row++) {
-      const line = [];
-      for (let col = r.minCol; col <= r.maxCol; col++) {
-        const cell = this.getCellData(row, col);
-        line.push({
-          raw: cell?.raw_value ?? '',
-          format: cell?.format as Record<string, unknown> | undefined,
-          key: this.sortKey(cell),
-        });
-      }
-      rows.push(line);
+    try {
+      const update: SheetUpdate = await invoke('sort_range', {
+        sheetIdx: this.activeSheetIndex,
+        firstRow: r.minRow,
+        lastRow: r.maxRow,
+        firstCol: r.minCol,
+        lastCol: r.maxCol,
+        header,
+        keys: [{ col: keyCol - r.minCol, order: descending ? 'desc' : 'asc', color: '', list: [] }],
+      });
+      this.applyUpdate(update);
+      this.markDirty();
+      this.updateUI();
+      this.statusText.textContent = `Sorted by column ${this.selection.indexToCol(keyCol)}${header ? ' (header kept)' : ''}`;
+    } catch (err) {
+      this.statusText.textContent = String(err);
     }
-
-    const keyOf = (line: (typeof rows)[number]) => line[keyIndex]?.key ?? { kind: 3, num: 0, text: '' };
-    rows.sort((a, b) => this.compareSortKeys(keyOf(a), keyOf(b), descending));
-
-    const edits: Array<{ row: number; col: number; raw_value?: string; format?: Record<string, unknown> }> = [];
-    for (let i = 0; i < rows.length; i++) {
-      for (let j = 0; j < rows[i].length; j++) {
-        const cell = rows[i][j];
-        edits.push({ row: startRow + i, col: r.minCol + j, raw_value: cell.raw, format: cell.format });
-      }
-    }
-    await this.editCells(edits);
-    this.statusText.textContent = `Sorted ${rows.length} rows by column ${this.selection.indexToCol(keyCol)}${
-      header ? ' (header kept)' : ''
-    }`;
   }
 
   private async removeDuplicates() {
@@ -1472,14 +1788,12 @@ class App {
     const startRow = header ? r.minRow + 1 : r.minRow;
 
     const seen = new Set<string>();
-    const kept: Array<Array<{ raw: string; format?: Record<string, unknown> }>> = [];
+    const kept: number[] = [];
     let removed = 0;
     for (let row = startRow; row <= r.maxRow; row++) {
-      const line = [];
       const parts: string[] = [];
       for (let col = r.minCol; col <= r.maxCol; col++) {
         const cell = this.getCellData(row, col);
-        line.push({ raw: cell?.raw_value ?? '', format: cell?.format as Record<string, unknown> | undefined });
         parts.push(cell ? formatCellText(cell) : '');
       }
       const key = parts.join('\u0001');
@@ -1488,7 +1802,7 @@ class App {
         continue;
       }
       seen.add(key);
-      kept.push(line);
+      kept.push(row);
     }
 
     if (removed === 0) {
@@ -1497,57 +1811,187 @@ class App {
     }
 
     const totalRows = r.maxRow - startRow + 1;
-    const edits: Array<{ row: number; col: number; raw_value?: string; format?: Record<string, unknown> }> = [];
-    for (let i = 0; i < totalRows; i++) {
-      const line = kept[i];
-      for (let j = 0; j < r.maxCol - r.minCol + 1; j++) {
-        const cell = line?.[j];
-        edits.push({
-          row: startRow + i,
-          col: r.minCol + j,
-          raw_value: cell ? cell.raw : '',
-          format: cell?.format,
-        });
-      }
-    }
-    await this.editCells(edits);
+    const sources: Array<number | null> = Array.from({ length: totalRows }, (_, i) => kept[i] ?? null);
+    const moved = await this.reorderRows(startRow, r.maxRow, r.minCol, r.maxCol, sources);
+    if (!moved) return;
     this.statusText.textContent = `Removed ${removed} duplicate row${removed === 1 ? '' : 's'}`;
   }
 
-  /** Hide the rows of the selection whose key column differs from the active cell. */
-  private filterByActiveValue() {
+  /** Parse "A1:C10" back to 1-based corners, or null. */
+  private parseRangeText(text: string): { r1: number; c1: number; r2: number; c2: number } | null {
+    const m = /^([A-Za-z]+)(\d+):([A-Za-z]+)(\d+)$/.exec(text.trim());
+    if (!m) return null;
+    const col = (letters: string) => {
+      let n = 0;
+      for (const ch of letters.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64;
+      return n;
+    };
+    const r1 = Number(m[2]);
+    const c1 = col(m[1]);
+    const r2 = Number(m[4]);
+    const c2 = col(m[3]);
+    return { r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) };
+  }
+
+  /** 0 = no filter arrow, 1 = arrow with no rule, 2 = arrow with a rule. */
+  private filterStateFor(col: number): 0 | 1 | 2 {
+    const rect = this.parseRangeText(this.sheetData?.filter_range ?? '');
+    if (!rect || col < rect.c1 || col > rect.c2) return 0;
+    return (this.sheetData?.filter_columns ?? []).some((rule) => rule.col === col - rect.c1) ? 2 : 1;
+  }
+
+  /** Keep hand-hidden rows and columns on the same data after insert or delete. */
+  private shiftHidden(rows: boolean, at: number, count: number, insert: boolean) {
+    const src = rows ? this.hiddenUser : this.viewport.hiddenCols;
+    const out = new Set<number>();
+    for (const n of src) {
+      if (!insert && n >= at && n < at + count) continue;
+      out.add(insert ? (n >= at ? n + count : n) : (n >= at + count ? n - count : n));
+    }
+    if (rows) this.hiddenUser = out;
+    else this.viewport.setHiddenCols(out);
+  }
+
+  /** Hide rows of the filter and rows hidden by hand together. */
+  private refreshHidden() {
+    const all = new Set(this.hiddenUser);
+    for (const row of this.hiddenFilter) all.add(row);
+    this.viewport.setHiddenRows(all);
+    this.clampScroll();
+  }
+
+  /** Data > Filter: put filter arrows on the header row of the data block. */
+  private async startFilter() {
+    const rect = this.parseRangeText(this.sheetData?.filter_range ?? '');
+    const activeRow = this.selection.activeRow;
+    const activeCol = this.selection.activeCol;
+    if (rect) {
+      if (activeRow === rect.r1 && activeCol >= rect.c1 && activeCol <= rect.c2) {
+        await this.openFilterPopupAt(activeCol);
+      } else {
+        this.statusText.textContent = 'This sheet has a filter: click an arrow on its header row, or use Clear Filter';
+      }
+      return;
+    }
+    const r = this.getRange();
+    const rowHas = (row: number) => {
+      for (let c = r.minCol; c <= r.maxCol; c++) if ((this.getCellData(row, c)?.raw_value ?? '') !== '') return true;
+      return false;
+    };
+    const colHas = (col: number) => {
+      for (let row = r.minRow; row <= r.maxRow; row++) if ((this.getCellData(row, col)?.raw_value ?? '') !== '') return true;
+      return false;
+    };
+    while (r.maxRow < this.viewport.maxRow && rowHas(r.maxRow + 1)) r.maxRow++;
+    while (r.maxCol < this.viewport.maxCol && colHas(r.maxCol + 1)) r.maxCol++;
+    while (r.minRow > 1 && rowHas(r.minRow - 1)) r.minRow--;
+    while (r.minCol > 1 && colHas(r.minCol - 1)) r.minCol--;
+    if (r.maxRow <= r.minRow) {
+      this.statusText.textContent = 'Put the cursor in the table you want to filter first';
+      return;
+    }
+    const range = `${this.selection.indexToCol(r.minCol)}${r.minRow}:${this.selection.indexToCol(r.maxCol)}${r.maxRow}`;
+    try {
+      const update: SheetUpdate = await invoke('set_filter', { sheetIdx: this.activeSheetIndex, range, columns: [] });
+      this.applyUpdate(update);
+      this.markDirty();
+      this.updateUI();
+      this.statusText.textContent = 'Filter ready: click the arrow on a column header';
+    } catch (err) {
+      this.statusText.textContent = String(err);
+    }
+  }
+
+  /** Open the filter popup under the arrow of one column. */
+  private async openFilterPopupAt(col: number) {
+    const rect = this.parseRangeText(this.sheetData?.filter_range ?? '');
+    if (!rect || col < rect.c1 || col > rect.c2) return;
+    const colId = col - rect.c1;
+    let values: string[] = [];
+    try {
+      values = await invoke<string[]>('filter_values', { sheetIdx: this.activeSheetIndex, col });
+    } catch (err) {
+      logger.error('Could not read the filter values', err);
+      return;
+    }
+    const rule = (this.sheetData?.filter_columns ?? []).find((r) => r.col === colId) ?? null;
+    const right = this.viewport.getColLeft(col) + this.viewport.colWidth(col);
+    openFilterPopup({
+      title: `Filter — column ${this.selection.indexToCol(col)}`,
+      colId,
+      left: right - 230,
+      top: this.viewport.colHeaderHeight + 4,
+      values,
+      rule: rule ? { ...rule } : null,
+      onApply: async (next) => {
+        const columns = (this.sheetData?.filter_columns ?? []).filter((r) => r.col !== colId);
+        if (next) columns.push(next);
+        const update: SheetUpdate = await invoke('set_filter', {
+          sheetIdx: this.activeSheetIndex,
+          range: this.sheetData?.filter_range ?? '',
+          columns,
+        });
+        this.applyUpdate(update);
+        this.markDirty();
+        this.updateUI();
+        const hidden = update.hidden_rows.length;
+        this.statusText.textContent = hidden === 0 ? 'Filter: all rows shown' : `Filter: ${hidden} row${hidden === 1 ? '' : 's'} hidden (Data > Clear Filter)`;
+      },
+    });
+  }
+
+  private async clearFilter() {
+    if (!this.parseRangeText(this.sheetData?.filter_range ?? '')) {
+      this.statusText.textContent = 'No filter on this sheet';
+      return;
+    }
+    const had = (this.sheetData?.filter_columns ?? []).length > 0;
+    try {
+      const update: SheetUpdate = await invoke('clear_filter', { sheetIdx: this.activeSheetIndex });
+      this.applyUpdate(update);
+      if (had) this.markDirty();
+      this.updateUI();
+      this.statusText.textContent = 'Filter cleared';
+    } catch (err) {
+      this.statusText.textContent = String(err);
+    }
+  }
+
+  /** Data > Sort…: several keys, each with a direction, colour or custom list. */
+  private openSortDialog() {
     const r = this.getRange();
     if (r.maxRow <= r.minRow) {
-      this.statusText.textContent = 'Select the rows to filter first';
+      this.statusText.textContent = 'Select two or more rows first';
       return;
     }
     const header = this.looksLikeHeader(r);
-    const startRow = header ? r.minRow + 1 : r.minRow;
-    const keyCol = Math.min(Math.max(this.selection.activeCol, r.minCol), r.maxCol);
-    const active = this.getCellData(this.selection.activeRow, keyCol);
-    if (!active || active.raw_value === '') {
-      this.statusText.textContent = 'Put the filter value in the key column first';
-      return;
+    const active = Math.min(Math.max(this.selection.activeCol, r.minCol), r.maxCol);
+    const columns = [];
+    for (let c = r.minCol; c <= r.maxCol; c++) {
+      const name = header ? this.getCellData(r.minRow, c)?.raw_value ?? '' : '';
+      columns.push({ label: name.trim() || this.selection.indexToCol(c), offset: c - r.minCol });
     }
-    const wanted = formatCellText(active);
-    const hidden: number[] = [];
-    for (let row = startRow; row <= r.maxRow; row++) {
-      const cell = this.getCellData(row, keyCol);
-      const text = cell ? formatCellText(cell) : '';
-      if (text !== wanted) hidden.push(row);
-    }
-    this.viewport.setHiddenRows(hidden);
-    this.clampScroll();
-    this.updateUI();
-    const shown = r.maxRow - startRow + 1 - hidden.length;
-    this.statusText.textContent = `Filter: ${shown} row${shown === 1 ? '' : 's'} shown, ${hidden.length} hidden (Data > Clear Filter)`;
-  }
-
-  private clearFilter() {
-    this.viewport.clearHiddenRows();
-    this.clampScroll();
-    this.updateUI();
-    this.statusText.textContent = 'Filter cleared';
+    openSortDialog({
+      columns,
+      initialCol: active - r.minCol,
+      header,
+      onApply: async (keys, withHeader) => {
+        const update: SheetUpdate = await invoke('sort_range', {
+          sheetIdx: this.activeSheetIndex,
+          firstRow: r.minRow,
+          lastRow: r.maxRow,
+          firstCol: r.minCol,
+          lastCol: r.maxCol,
+          header: withHeader,
+          keys,
+        });
+        this.applyUpdate(update);
+        this.markDirty();
+        this.updateUI();
+        const count = r.maxRow - r.minRow + (withHeader ? 0 : 1);
+        this.statusText.textContent = `Sorted ${count} rows by ${keys.length} key${keys.length === 1 ? '' : 's'}`;
+      },
+    });
   }
 
   /** Hide the selected rows. It is a view setting, so it is not saved in the file. */
@@ -1558,12 +2002,10 @@ class App {
       this.statusText.textContent = 'Cannot hide every row';
       return;
     }
-    const hidden = new Set(this.viewport.hiddenRows);
-    for (let row = r.minRow; row <= r.maxRow; row++) hidden.add(row);
-    this.viewport.setHiddenRows(hidden);
-    this.clampScroll();
+    for (let row = r.minRow; row <= r.maxRow; row++) this.hiddenUser.add(row);
+    this.refreshHidden();
     this.updateUI();
-    this.statusText.textContent = `Hid ${total} row${total === 1 ? '' : 's'} (Sheet > Show All Rows to bring them back)`;
+    this.statusText.textContent = `Hid ${total} row${total === 1 ? '' : 's'} (Sheet > Unhide Rows brings them back)`;
   }
 
   /** Hide the selected columns. A view setting, so it is not saved in the file. */
@@ -1579,13 +2021,37 @@ class App {
     this.viewport.setHiddenCols(hidden);
     this.clampScroll();
     this.updateUI();
-    this.statusText.textContent = `Hid ${total} column${total === 1 ? '' : 's'} (Sheet > Show All Hidden Rows and Columns)`;
+    this.statusText.textContent = `Hid ${total} column${total === 1 ? '' : 's'} (Sheet > Unhide Columns brings them back)`;
+  }
+
+  /** Unhide the rows or columns hidden by hand that sit in the selection. */
+  private unhideSelected(cols: boolean) {
+    const r = this.getRange();
+    let shown = 0;
+    if (cols) {
+      const hidden = new Set(this.viewport.hiddenCols);
+      for (let col = r.minCol; col <= r.maxCol; col++) if (hidden.delete(col)) shown++;
+      if (shown > 0) {
+        this.viewport.setHiddenCols(hidden);
+        this.clampScroll();
+      }
+    } else {
+      for (const row of this.hiddenUser) {
+        if (row >= r.minRow && row <= r.maxRow && this.hiddenUser.delete(row)) shown++;
+      }
+      if (shown > 0) this.refreshHidden();
+    }
+    this.updateUI();
+    const what = cols ? 'column' : 'row';
+    this.statusText.textContent = shown
+      ? `Showed ${shown} ${what}${shown === 1 ? '' : 's'}`
+      : `No hidden ${what}s in the selection`;
   }
 
   private showAllHidden() {
-    this.viewport.clearHiddenRows();
+    this.hiddenUser.clear();
     this.viewport.clearHiddenCols();
-    this.clampScroll();
+    this.refreshHidden();
     this.updateUI();
     this.statusText.textContent = 'All hidden rows and columns are shown';
   }
@@ -1758,6 +2224,11 @@ class App {
         const summary: WorkbookSummary = await invoke('rename_sheet', { sheetIdx: idx, name: next });
         this.markDirty();
         this.renderSheetTabs(summary.sheet_names, this.activeSheetIndex);
+        // Formulas on this sheet may now use the new name; reload their text.
+        const update: SheetUpdate = await invoke('switch_active_sheet', { sheetIdx: this.activeSheetIndex });
+        this.applyUpdate(update);
+        this.updateUI();
+        this.renderer.render();
       } catch (err) {
         logger.error('Could not rename sheet', err);
         this.statusText.textContent = String(err);
@@ -1791,6 +2262,7 @@ class App {
     this.formulaInput.value = cell ? this.formulaBarText(cell) : '';
 
     this.updateStats();
+    this.refreshValidationNote();
     this.renderer.render();
     this.syncToolbar();
   }
@@ -2049,9 +2521,15 @@ class App {
       if (clickX > this.viewport.rowHeaderWidth && clickY <= this.viewport.colHeaderHeight) {
         const hit = this.viewport.getCellAtPixel(clickX, this.viewport.colHeaderHeight + 4);
         if (hit) {
+          const right = this.viewport.getColLeft(hit.col) + this.viewport.colWidth(hit.col);
+          if (clickX >= right - 18 && this.filterStateFor(hit.col) > 0) {
+            e.preventDefault();
+            void this.openFilterPopupAt(hit.col);
+            return;
+          }
           e.preventDefault();
-          this.selectColumn(hit.col);
-          this.headerDrag = { kind: 'col', anchor: hit.col };
+          this.selectColumn(hit.col, e.shiftKey);
+          this.headerDrag = { kind: 'col', anchor: this.selection.selectionStartCol };
           return;
         }
       }
@@ -2059,14 +2537,24 @@ class App {
         const hit = this.viewport.getCellAtPixel(this.viewport.rowHeaderWidth + 4, clickY);
         if (hit) {
           e.preventDefault();
-          this.selectRow(hit.row);
-          this.headerDrag = { kind: 'row', anchor: hit.row };
+          this.selectRow(hit.row, e.shiftKey);
+          this.headerDrag = { kind: 'row', anchor: this.selection.selectionStartRow };
           return;
         }
       }
 
       const cell = this.viewport.getCellAtPixel(clickX, clickY);
       if (cell) {
+        // The list arrow of the active cell opens the dropdown.
+        if (cell.row === this.selection.activeRow && cell.col === this.selection.activeCol && this.vNote?.has_list) {
+          const ar = this.viewport.getCellRect(cell.row, cell.col);
+          if (clickX >= ar.x + ar.width - 20 && clickX <= ar.x + ar.width && clickY >= ar.y && clickY <= ar.y + ar.height) {
+            e.preventDefault();
+            if (this.editor.isEditing) this.editor.commit();
+            void this.openValidationList();
+            return;
+          }
+        }
         if (this.editor.isEditing) {
           this.editor.commit();
         }
@@ -2248,6 +2736,13 @@ class App {
       } else if (e.key === 'Escape') {
         e.preventDefault();
         this.cancelFormulaBar();
+      } else if (e.key === 'F4' && this.formulaInput.selectionStart === this.formulaInput.selectionEnd) {
+        const hit = cycleRef(this.formulaInput.value, this.formulaInput.selectionStart ?? 0);
+        if (hit) {
+          e.preventDefault();
+          this.formulaInput.value = hit[0];
+          this.formulaInput.setSelectionRange(hit[1], hit[1]);
+        }
       }
     });
     this.formulaInput.addEventListener('blur', () => {
@@ -2262,6 +2757,26 @@ class App {
         return;
       }
       if ((document.activeElement as HTMLElement | null)?.closest?.('.find-panel')) {
+        return;
+      }
+
+      // A text field in a dialog (file name, folder, rule) or a toolbar box
+      // takes its own keys. They must not start a cell edit behind it.
+      const focused = document.activeElement as HTMLElement | null;
+      if (
+        focused &&
+        (focused.tagName === 'INPUT' ||
+          focused.tagName === 'TEXTAREA' ||
+          focused.tagName === 'SELECT' ||
+          focused.isContentEditable)
+      ) {
+        return;
+      }
+
+      // Alt+Down opens the list check on the active cell, like Excel.
+      if (e.altKey && e.key === 'ArrowDown' && this.vNote?.has_list) {
+        e.preventDefault();
+        void this.openValidationList();
         return;
       }
 
@@ -2502,6 +3017,7 @@ class App {
           case 'rotate-down': void this.applyFormat({ text_rotation: -45 }); break;
           case 'rotate-vertical': void this.applyFormat({ text_rotation: 90 }); break;
           case 'rotate-none': void this.applyFormat({ text_rotation: null }); break;
+          case 'color-rules': this.openColorRules(); break;
           case 'bold': void this.toggleFormat('bold'); break;
           case 'italic': void this.toggleFormat('italic'); break;
           case 'underline': void this.toggleFormat('underline'); break;
@@ -2509,18 +3025,23 @@ class App {
           case 'unfreeze': void this.handleUnfreeze(); break;
           case 'sort-asc': void this.sortSelection(false); break;
           case 'sort-desc': void this.sortSelection(true); break;
+          case 'sort-dialog': this.openSortDialog(); break;
           case 'remove-duplicates': void this.removeDuplicates(); break;
           case 'split-comma': void this.textToColumns(','); break;
           case 'split-tab': void this.textToColumns('\t'); break;
           case 'split-semicolon': void this.textToColumns(';'); break;
           case 'split-space': void this.textToColumns(' '); break;
-          case 'filter-value': this.filterByActiveValue(); break;
-          case 'clear-filter': this.clearFilter(); break;
+          case 'filter-start': void this.startFilter(); break;
+          case 'validations': this.openValidationDialog(); break;
+          case 'comment': this.openCommentDialog(); break;
+          case 'clear-filter': void this.clearFilter(); break;
           case 'close-window': void this.confirmClose(); break;
           case 'break-above': this.togglePageBreakAtActiveRow(); break;
           case 'break-clear': void this.setPageBreaks([]); break;
           case 'hide-rows': this.hideSelectedRows(); break;
           case 'hide-cols': this.hideSelectedCols(); break;
+          case 'unhide-rows': this.unhideSelected(false); break;
+          case 'unhide-cols': this.unhideSelected(true); break;
           case 'show-rows': this.showAllHidden(); break;
           case 'palette': this.openCommandPalette(); break;
           case 'zoom-in': this.setZoom(this.viewport.zoom + 0.1); break;
@@ -2776,10 +3297,9 @@ class App {
       this.applyUpdate(update);
       this.markDirty();
       this.updateUI();
-      logger.debug(`Set cell ${this.selection.indexToCol(col)}${row} = "${rawValue}"`);
+      void this.warnIfBroken(row, col);
     } catch (err) {
       logger.error(`Failed to set cell value`, err);
-      console.error('Failed to set cell value', err);
     }
   }
 
@@ -2919,7 +3439,6 @@ class App {
     }
 
     const width = Math.max(...matrix.map((row) => row.length));
-    logger.debug(`Pasting ${matrix.length}x${width} region at ${startRow},${startCol}`);
     await this.editCells(edits);
     this.renderer.copyRange = null;
     this.selection.setRange(startRow, startCol, startRow + matrix.length - 1, startCol + width - 1);
@@ -2949,7 +3468,6 @@ class App {
       document.querySelector('.notes-panel')?.remove();
       this.buildMediaIndex();
       this.updateTitle();
-      logger.info('Started a new workbook');
     } catch (err) {
       logger.error('Could not start a new workbook', err);
       await showMessage(`Could not start a new workbook: ${err}`, 'New');
@@ -3013,7 +3531,6 @@ class App {
         this.dirty = true;
         this.statusText.textContent = `Imported CSV: ${path}`;
         this.updateTitle();
-        logger.success(`Imported CSV: ${path}`);
       } else {
         const summary: WorkbookSummary = await invoke('open_xlsx_file', { filePath: path });
         this.applyWorkbookSummary(summary);
@@ -3028,10 +3545,8 @@ class App {
           // .xls, .xlsb and .ods are read for their values. They cannot hold our
           // parts, and the save always asks for a new .xlsx name.
           this.statusText.textContent = `Opened: ${path} - values only. Save asks for a new .xlsx name.`;
-          logger.user('This file was read for its values and formulas. Ledge saves it as a new .xlsx file.');
         }
         this.updateTitle();
-        logger.success(`Opened workbook: ${path}`);
       }
       this.rememberPath(path);
       await invoke('clear_recovery').catch(() => undefined);
@@ -3054,16 +3569,13 @@ class App {
       const health: FileHealth = await invoke('file_health', { path });
       this.fileHealth = health;
       const kept = describeKept(health);
-      const note = describeHealth(health);
+      const note = health.lossy ? describeHealth(health) : '';
       if (kept && note) {
         this.statusText.textContent = `Opened: ${path} - keeps ${kept}, but ${note} cannot be written back`;
-        logger.user(`This file has ${kept}, which Ledge keeps on save. ${note} still cannot be written back; Ledge keeps a backup copy.`);
       } else if (kept) {
         this.statusText.textContent = `Opened: ${path} - keeps ${kept} on save`;
-        logger.user(`This file has ${kept}. Ledge keeps those on save.`);
       } else if (note) {
         this.statusText.textContent = `Opened: ${path} - has ${note}, kept in a backup copy`;
-        logger.user(`This file has ${note}. Ledge keeps a backup copy and cannot edit those parts.`);
       }
     } catch (err) {
       logger.warn('Could not read the file parts', err);
@@ -3123,7 +3635,7 @@ class App {
     // Trust rule: never quietly drop a part of the file. Charts, comments,
     // tables and macros are copied back by the desktop app (Phase 12), so the
     // question now covers only what a save still cannot write.
-    const loss = describeHealth(this.fileHealth);
+    const loss = this.fileHealth?.lossy ? describeHealth(this.fileHealth) : '';
     if (loss && this.samePath(path, this.currentFilePath)) {
       const choice = await choiceDialog(
         `This file has ${loss}. Ledge cannot write those back, so saving over it loses them.\n\nA copy keeps everything. Ledge also keeps a backup of the old file in its backups folder.`,
@@ -3163,7 +3675,6 @@ class App {
       await invoke('version_snapshot', { filePath: path }).catch(() => undefined);
       await this.saveNotebookSidecar();
       if (loss) logger.warn(`Saved to ${path} and lost: ${loss}`);
-      else logger.success(`Saved workbook: ${path}`);
     } catch (err) {
       logger.error(`Failed to save file: ${path}`, err);
       await showMessage(`Failed to save file: ${err}`, 'Save');
@@ -3227,7 +3738,6 @@ class App {
     this.notebook = await loadNotebook(path);
     document.querySelector('.notes-panel')?.remove();
     this.buildMediaIndex();
-    logger.debug(`Notes ready: ${this.notebook.notes.length} chars, ${this.notebook.checks.length} checks`);
   }
 
   /** Write notes and checks next to the workbook. Never blocks the sheet. */
@@ -3280,7 +3790,6 @@ class App {
     upsertCheck(this.notebook, { sheet, address, expected });
     await this.saveNotebookSidecar();
     this.statusText.textContent = `Check added: ${sheet}!${address} must stay "${expected || 'empty'}"`;
-    logger.user(`Self-check added for ${sheet}!${address}`);
   }
 
   /** View ▸ Notes panel: notes and snippets that stay with the file. */
@@ -3383,7 +3892,6 @@ class App {
     await this.writeTableAt(row, col, table);
     await this.saveNotebookSidecar();
     this.statusText.textContent = `Linked ${table.length} rows from ${path}`;
-    logger.user(`Data file linked: ${path}`);
   }
 
   /** Write a table at a cell. Cells of a bigger earlier copy are cleared. */
@@ -3465,7 +3973,6 @@ class App {
       this.updateUI();
     }
     await this.saveNotebookSidecar();
-    logger.user(`Refreshed ${done} data file${done === 1 ? '' : 's'}`);
     const parts = [`${done} file${done === 1 ? '' : 's'} refreshed`];
     if (failed > 0) parts.push(`${failed} failed, the cells kept their old values`);
     return `${parts.join('. ')}.`;
@@ -3533,7 +4040,6 @@ class App {
     this.buildMediaIndex();
     this.statusText.textContent =
       kind === 'image' ? `Picture on ${sheet}!${address}` : `Video on ${sheet}!${address}. Double-click it to play.`;
-    logger.user(`Media attached: ${path}`);
   }
 
   /** Insert ▸ Widget in this cell: an HTML file, run in a sandbox. */
@@ -3564,7 +4070,6 @@ class App {
     this.notebook.widgets.push({ sheet, address, path, title });
     await this.saveNotebookSidecar();
     this.sessionStatus(`Widget on ${sheet}!${address}. Double-click it to open.`);
-    logger.user(`Widget attached: ${path}`);
   }
 
   private sessionStatus(text: string) {
@@ -3622,7 +4127,6 @@ class App {
     await this.saveNotebookSidecar();
     this.buildMediaIndex();
     this.statusText.textContent = `Removed the extra on ${sheet}!${address}`;
-    logger.user(`Extra removed on ${sheet}!${address}`);
   }
 
   /** Every value change kept for one cell, newest first. */
@@ -3682,7 +4186,6 @@ class App {
         try {
           await invoke('version_copy_out', { filePath: path, id: version.id, target });
           this.statusText.textContent = `Saved a copy: ${target}`;
-          logger.success(`Version copy: ${target}`);
         } catch (err) {
           logger.error('Could not write the version copy', err);
           await showMessage(`Could not write the copy: ${err}`, 'Save');
@@ -3713,7 +4216,6 @@ class App {
     try {
       await invoke('write_text_file', { path, contents: html });
       this.statusText.textContent = `Exported: ${path}`;
-      logger.success(`HTML export: ${path}`);
       this.rememberPath(path);
       if (await confirmDialog('HTML file written. Open it now?', { ok: 'Open' })) {
         await invoke('open_path_external', { path });
@@ -3731,7 +4233,6 @@ class App {
     try {
       await invoke('write_text_file', { path, contents: csv });
       this.statusText.textContent = `Exported: ${path}`;
-      logger.success(`CSV export: ${path}`);
       this.rememberPath(path);
     } catch (err) {
       logger.error('CSV export failed', err);

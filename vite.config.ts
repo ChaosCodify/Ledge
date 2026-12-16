@@ -10,6 +10,15 @@ export default defineConfig(async () => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // Terser packs the screen code smaller than esbuild (60 KB gzip budget).
+  build: {
+    minify: 'terser',
+    terserOptions: {
+      compress: { passes: 3, toplevel: true },
+      mangle: { toplevel: true },
+      format: { comments: false },
+    },
+  },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

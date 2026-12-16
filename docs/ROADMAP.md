@@ -67,14 +67,26 @@ Features ranked by Frequency × Feasibility × Impact. Do NOT build one-off
 special cases — each must be broadly useful.
 
 - [x] Find & Replace (Ctrl+F)
-- [ ] Conditional formatting (Phase 15)
-- [x] Sort (one key column) and Remove Duplicate Rows (Data menu)
-- [x] Filter (hide rows that do not match) — exact value only in 0.3.0;
-      dropdown with rules is Phase 16
+- [x] Colour rules (conditional formatting, Phase 16): cell rules, top and
+      bottom N, two-colour scale and data bars; read and write, from the
+      Format menu (2026-12-15)
+- [x] Sort (Data menu): one key column A→Z / Z→A, or Sort… with up to five
+      keys, colour on top or a custom list (Phase 18, 2026-12-15); a moved
+      formula shifts its relative row references with its row
+- [x] Filter (Data menu, Phase 18, 2026-12-15): ▼ on each header, tick
+      values, text contains, greater or less than, top N; rows hide, Clear
+      Filter brings them back, state saved in the file as `autoFilter`
 - [x] Text to Columns (comma, tab, semicolon, space)
 - [x] More functions: 29 added in Phase 5, plus `TEXT()` formatting
-- [ ] Cell comments
-- [ ] Data validation (Phase 15, as dropdown lists)
+- [x] Cell comments / notes (2026-12-15): Insert > Comment on this cell…,
+      amber corner dot, read and write classic comments; threaded comments
+      stay raw
+- [x] Data validation (Phase 17, 2026-12-15): lists from a range or typed
+      values with a ▼ popup, whole/decimal/date/time/text-length/custom checks,
+      hint and error alert; read and write `dataValidation`
+- [x] Unhide one row or column inside the selection, and F4 flips `$` locks in
+      a reference while editing (2026-12-15); Shift+click headers extend the
+      selection and hidden rows/columns shift on insert/delete (2026-12-16)
 - [x] Multiple sheets persisted + styled
 - [x] Freeze header row quick-toggle
 
@@ -127,13 +139,15 @@ Checklists, sizes and sign-off boxes live in `docs/PHASE-12.md`.
       macros on save, plus a first run that needs no wizard. Built: the part
       merge, the three-way save question and the first-run sample. Open: the
       real-file test set and the Excel no-repair check on the owner's PC
-- [ ] 13 — Formulas that read other sheets (`Sheet2!A1`, 3D ranges, all error
-      codes)
+- [x] 13 — Formulas that read other sheets (`Sheet2!A1`, quoted names, 3D
+      ranges, rename follows, all error codes; `#NULL!` has no formula producer
+      yet, see `docs/PHASE-12.md`) — done 2026-12-15
 - [ ] 14 — The 120 functions people use, listed in `docs/FUNCTIONS.md`
 - [ ] 15 — Charts: bar, column, line, pie
-- [ ] 16 — Colour rules (conditional formatting)
+- [x] 16 — Colour rules (conditional formatting) — done 2026-12-15
 - [ ] 17 — Dropdown lists and input checks
-- [ ] 18 — Sort and filter, done right (multi-key, rules, no lost references)
+- [x] 18 — Sort and filter, done right (multi-key, rules, no lost references)
+      — done 2026-12-15
 - [ ] 19 — Report formatting: borders, styles, number formats
 - [ ] 20 — Print, PDF and one HTML file per sheet
 

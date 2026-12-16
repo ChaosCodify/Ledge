@@ -141,6 +141,8 @@ pub fn merge_with_sheets(
     let orig_sheets = sheet_parts(&orig);
     let mut kept = Kept::default();
     let mut carried: HashSet<String> = HashSet::new();
+    let mut generated_parts: Vec<String> = Vec::new();
+    let mut any_generated = false;
     let mut pivot_caches: Vec<String> = Vec::new();
     let mut renamed = false;
 
@@ -164,7 +166,7 @@ pub fn merge_with_sheets(
                 patch_all = false;
                 break;
             };
-            if sheet.structure_changed || sheet.format_changed {
+            if sheet.structure_changed || sheet.format_changed || sheet.rules_changed || sheet.filter_changed || sheet.validations_changed || sheet.comments_changed {
                 patch_all = false;
                 break;
             }
@@ -265,6 +267,15 @@ pub fn merge_with_sheets(
             }
         }
 
+        // A changed comments list is written from the model. The file's own
+        // comments part and note shapes are then not carried over.
+        let comments_changed = !patched_this_sheet
+            && sheets
+                .iter()
+                .find(|sheet| &sheet.name == name)
+                .map(|sheet| sheet.comments_changed)
+                .unwrap_or(false);
+
         let mut add_drawings: Vec<String> = Vec::new();
         let mut add_vml: Option<String> = None;
         let mut add_tables: Vec<String> = Vec::new();
@@ -277,11 +288,15 @@ pub fn merge_with_sheets(
             if ty.ends_with("/drawing") {
                 add_drawings.push(path);
             } else if ty.ends_with("/vmlDrawing") {
-                add_vml = Some(path);
+                if !comments_changed {
+                    add_vml = Some(path);
+                }
             } else if ty.ends_with("/table") {
                 add_tables.push(path);
             } else if ty.ends_with("/comments") {
-                add_comments.push(path);
+                if !comments_changed {
+                    add_comments.push(path);
+                }
             } else if ty.ends_with("/pivotTable") {
                 add_pivots.push(path);
             } else if ty.ends_with("/threadedComment") {
@@ -399,6 +414,47 @@ pub fn merge_with_sheets(
         }
     }
 
+    // Comments are written from the model for every changed sheet, including a
+    // new sheet that has no part in the opened file.
+    for (name, new_part) in &new_sheets {
+        let Some(sheet) = sheets.iter().find(|sheet| &sheet.name == name) else { continue };
+        if !sheet.comments_changed || sheet.comments.is_empty() {
+            continue;
+        }
+        let mut n = 1u32;
+        let (comments_path, vml_path) = loop {
+            let c = format!("xl/comments{}.xml", n);
+            let v = format!("xl/drawings/vmlDrawing{}.vml", n);
+            if !new.contains_key(&c) && !new.contains_key(&v) && !orig.contains_key(&c) && !orig.contains_key(&v) {
+                break (c, v);
+            }
+            n += 1;
+        };
+        new.insert(comments_path.clone(), super::comments::comments_xml(&sheet.comments).into_bytes());
+        new.insert(vml_path.clone(), super::comments::vml_xml(&sheet.comments).into_bytes());
+        generated_parts.push(comments_path.clone());
+        generated_parts.push(vml_path.clone());
+        let rels_path = rels_path_for(new_part);
+        let mut rels_xml = text_of(&new, &rels_path);
+        if rels_xml.is_empty() {
+            rels_xml = String::from(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>",
+            );
+        }
+        let mut next = next_relationship_id(&rels_xml);
+        let rid = format!("rId{}", next);
+        next += 1;
+        rels_xml = push_relationship(&rels_xml, &rid, comments_type(), &relative_target(new_part, &comments_path));
+        let vid = format!("rId{}", next);
+        rels_xml = push_relationship(&rels_xml, &vid, vml_type(), &relative_target(new_part, &vml_path));
+        new.insert(rels_path, rels_xml.into_bytes());
+        let mut sheet_xml = text_of(&new, new_part);
+        sheet_xml = ensure_r_namespace(&sheet_xml);
+        sheet_xml = insert_before_close(&sheet_xml, "worksheet", &format!("<legacyDrawing r:id=\"{}\"/>", vid));
+        new.insert(new_part.clone(), sheet_xml.into_bytes());
+        any_generated = true;
+    }
+
     // A pivot table also needs its cache listed in the workbook, or Excel finds
     // an orphan part and drops the pivot.
     if !pivot_caches.is_empty() {
@@ -446,7 +502,7 @@ pub fn merge_with_sheets(
 
     // Content types for every part we added.
     let mut ct = text_of(&new, "[Content_Types].xml");
-    for part in carried.iter() {
+    for part in carried.iter().chain(generated_parts.iter()) {
         ct = ensure_content_type(&ct, part, &orig_ct);
     }
     if kept.macros {
@@ -458,7 +514,7 @@ pub fn merge_with_sheets(
     }
     new.insert("[Content_Types].xml".to_string(), ct.into_bytes());
 
-    if kept.is_empty() {
+    if kept.is_empty() && !any_generated {
         // Nothing to copy: hand back the file we just wrote, unchanged, so a
         // plain workbook saves as fast as before Phase 12.
         return Ok((new_bytes.to_vec(), kept));
@@ -475,7 +531,7 @@ pub fn remember_after_merge(bytes: Vec<u8>) {
 
 // ---------------------------------------------------------------- zip helpers
 
-fn read_zip(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+pub(crate) fn read_zip(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("Not an .xlsx file: {}", e))?;
     let mut map = BTreeMap::new();
     for index in 0..archive.len() {
@@ -491,7 +547,7 @@ fn read_zip(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     Ok(map)
 }
 
-fn write_zip(map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
+pub(crate) fn write_zip(map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
     let mut cursor = std::io::Cursor::new(Vec::new());
     {
         use std::io::Write;
@@ -520,11 +576,11 @@ fn is_packed(name: &str) -> bool {
 
 // ---------------------------------------------------------------- xml helpers
 
-fn text_of(map: &BTreeMap<String, Vec<u8>>, path: &str) -> String {
+pub(crate) fn text_of(map: &BTreeMap<String, Vec<u8>>, path: &str) -> String {
     map.get(path).map(|b| String::from_utf8_lossy(b).to_string()).unwrap_or_default()
 }
 
-fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let needle = format!("{}=\"", name);
     let mut from = 0usize;
     loop {
@@ -636,6 +692,10 @@ fn vml_type() -> &'static str {
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"
 }
 
+fn comments_type() -> &'static str {
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
+}
+
 fn table_type() -> &'static str {
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table"
 }
@@ -697,8 +757,18 @@ fn insert_before_close(xml: &str, element: &str, insert: &str) -> String {
     }
 }
 
+/// The comments part of one sheet, when the sheet has one.
+pub(crate) fn comments_part(map: &BTreeMap<String, Vec<u8>>, sheet_part: &str) -> Option<String> {
+    for (_, ty, target) in relationships(map, sheet_part) {
+        if ty.ends_with("/comments") {
+            return Some(resolve(&dir_of(sheet_part), &target));
+        }
+    }
+    None
+}
+
 /// The sheet name and part path of every sheet, in workbook order.
-fn sheet_parts(map: &BTreeMap<String, Vec<u8>>) -> Vec<(String, String)> {
+pub(crate) fn sheet_parts(map: &BTreeMap<String, Vec<u8>>) -> Vec<(String, String)> {
     let workbook = text_of(map, "xl/workbook.xml");
     if workbook.is_empty() {
         return Vec::new();

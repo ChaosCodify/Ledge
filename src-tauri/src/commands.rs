@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use serde::{Deserialize, Serialize};
 use crate::model::cell::{CellData, CellFormat};
+use crate::model::color_rule::{normalize_rules, styles_in_rect, ColorRule, ConditionalStyle};
+use crate::model::filter::{self, FilterColumn, SortKey};
+use crate::model::validation::{self, broken_cells_in_rect, normalize_validations, DataValidation, ValidationInfo};
+use crate::model::comment::Comment;
 use crate::model::sheet::SheetData;
 use crate::model::workbook::{AppState, Workbook};
 use crate::model::undo_redo::Action;
@@ -12,6 +16,7 @@ use crate::io::file_health::{inspect, FileHealth};
 use crate::io::versions::{self, VersionInfo};
 use crate::io::xlsx_writer::{save_workbook_to_bytes, save_workbook_to_xlsx};
 use crate::io::keep_parts;
+use crate::formula::sheet_names::rename_sheet_in_formula;
 
 #[derive(Serialize)]
 pub struct WorkbookSummary {
@@ -42,6 +47,16 @@ pub struct SheetUpdate {
     pub merged: Vec<(u32, u32, u32, u32)>,
     /// Rows that start a new printed page, 1-based.
     pub row_breaks: Vec<u32>,
+    /// Colour rules of the sheet, in priority order.
+    pub color_rules: Vec<ColorRule>,
+    /// Filter range, its rules, and the rows the filter hides now.
+    pub filter_range: String,
+    pub filter_columns: Vec<FilterColumn>,
+    /// Input checks (data validation) of the sheet.
+    pub validations: Vec<DataValidation>,
+    /// Cell comments (notes) of the sheet.
+    pub comments: Vec<Comment>,
+    pub hidden_rows: Vec<u32>,
     pub reset: bool,
     pub cells: Vec<CellPatch>,
     pub removed: Vec<(u32, u32)>,
@@ -58,6 +73,12 @@ fn base_update(sheet: &SheetData, reset: bool) -> SheetUpdate {
         freeze_col: sheet.freeze_col,
         merged: sheet.merged.clone(),
         row_breaks: sheet.row_breaks.clone(),
+        color_rules: sheet.color_rules.clone(),
+        filter_range: sheet.filter_range.clone(),
+        filter_columns: sheet.filter_columns.clone(),
+        validations: sheet.validations.clone(),
+        comments: sheet.comments.clone(),
+        hidden_rows: filter::hidden_rows(sheet),
         reset,
         cells: Vec::new(),
         removed: Vec::new(),
@@ -150,10 +171,8 @@ pub fn set_cell_value(sheet_idx: usize, row: u32, col: u32, raw_value: String, s
         new_cell,
     });
 
-    let engine = FormulaEngine::new();
-    let recomputed = engine.evaluate_sheet(&mut wb.sheets[sheet_idx]);
     let mut coords = vec![(row, col)];
-    coords.extend(recomputed);
+    coords.extend(recalc(&mut wb, sheet_idx));
 
     Ok(patch_update(&wb.sheets[sheet_idx], coords))
 }
@@ -199,8 +218,7 @@ pub fn edit_cells(sheet_idx: usize, edits: Vec<CellEdit>, state: State<'_, AppSt
     if !changes.is_empty() {
         coords.extend(changes.iter().map(|(row, col, _, _)| (*row, *col)));
         wb.undo_redo.push(Action::SetRange { sheet_idx, changes });
-        let engine = FormulaEngine::new();
-        coords.extend(engine.evaluate_sheet(&mut wb.sheets[sheet_idx]));
+        coords.extend(recalc(&mut wb, sheet_idx));
     }
 
     Ok(patch_update(&wb.sheets[sheet_idx], coords))
@@ -226,9 +244,21 @@ where
     Ok(())
 }
 
-fn finish_structural(wb: &mut Workbook, sheet_idx: usize) -> Result<SheetUpdate, String> {
+/// Recompute the whole workbook after an edit. Formulas may read other
+/// sheets, so every sheet is checked. Returns the changed cells of the sheet
+/// on screen, which is the sheet whose `SheetUpdate` the frontend receives.
+fn recalc(wb: &mut Workbook, sheet_idx: usize) -> Vec<(u32, u32)> {
     let engine = FormulaEngine::new();
-    engine.evaluate_sheet(&mut wb.sheets[sheet_idx]);
+    engine
+        .evaluate_workbook(wb)
+        .into_iter()
+        .filter(|(sheet, _, _)| *sheet == sheet_idx)
+        .map(|(_, row, col)| (row, col))
+        .collect()
+}
+
+fn finish_structural(wb: &mut Workbook, sheet_idx: usize) -> Result<SheetUpdate, String> {
+    recalc(wb, sheet_idx);
     Ok(full_update(&wb.sheets[sheet_idx]))
 }
 
@@ -258,6 +288,231 @@ pub fn delete_cols(sheet_idx: usize, at: u32, count: u32, state: State<'_, AppSt
     let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
     apply_structural(&mut wb, sheet_idx, |sheet| sheet.delete_cols(at, count))?;
     finish_structural(&mut wb, sheet_idx)
+}
+
+/// Sort and Remove Duplicates: move rows inside one block. `sources[i]` is the
+/// 1-based row that goes to `first_row + i`, or `None` when that place is
+/// cleared. A formula that moves shifts its relative row references.
+#[tauri::command]
+pub fn reorder_rows(
+    sheet_idx: usize,
+    first_row: u32,
+    last_row: u32,
+    first_col: u32,
+    last_col: u32,
+    sources: Vec<Option<u32>>,
+    state: State<'_, AppState>,
+) -> Result<SheetUpdate, String> {
+    let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    wb.reorder_rows(sheet_idx, first_row, last_row, first_col, last_col, &sources)?;
+    finish_structural(&mut wb, sheet_idx)
+}
+
+/// Replace the colour rules of a sheet as one undoable step. Priority follows
+/// the order of the list: rule 1 wins over rule 2.
+#[tauri::command]
+pub fn set_color_rules(sheet_idx: usize, rules: Vec<ColorRule>, state: State<'_, AppState>) -> Result<SheetUpdate, String> {
+    let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    if sheet_idx >= wb.sheets.len() {
+        return Err("Sheet index out of bounds".to_string());
+    }
+    let clean = normalize_rules(rules)?;
+    let before = wb.sheets[sheet_idx].clone();
+    wb.sheets[sheet_idx].color_rules = clean;
+    wb.sheets[sheet_idx].rules_changed = true;
+    let after = wb.sheets[sheet_idx].clone();
+    wb.undo_redo.push(Action::Snapshot {
+        sheet_idx,
+        before: Box::new(before),
+        after: Box::new(after),
+    });
+    Ok(base_update(&wb.sheets[sheet_idx], false))
+}
+
+/// Set the filter range and its rules as one undoable step. Rows hide; they
+/// are not deleted.
+#[tauri::command]
+pub fn set_filter(
+    sheet_idx: usize,
+    range: String,
+    columns: Vec<FilterColumn>,
+    state: State<'_, AppState>,
+) -> Result<SheetUpdate, String> {
+    let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    if sheet_idx >= wb.sheets.len() {
+        return Err("Sheet index out of bounds".to_string());
+    }
+    let (clean_range, clean_columns) = filter::normalize_filter(&range, columns)?;
+    let before = wb.sheets[sheet_idx].clone();
+    wb.sheets[sheet_idx].filter_range = clean_range;
+    wb.sheets[sheet_idx].filter_columns = clean_columns;
+    wb.sheets[sheet_idx].filter_changed = true;
+    let after = wb.sheets[sheet_idx].clone();
+    wb.undo_redo.push(Action::Snapshot {
+        sheet_idx,
+        before: Box::new(before),
+        after: Box::new(after),
+    });
+    Ok(base_update(&wb.sheets[sheet_idx], false))
+}
+
+/// Clear the filter rules of a sheet. The range stays, so the header arrows
+/// stay and every row shows again.
+#[tauri::command]
+pub fn clear_filter(sheet_idx: usize, state: State<'_, AppState>) -> Result<SheetUpdate, String> {
+    let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    if sheet_idx >= wb.sheets.len() {
+        return Err("Sheet index out of bounds".to_string());
+    }
+    if wb.sheets[sheet_idx].filter_columns.is_empty() {
+        return Ok(base_update(&wb.sheets[sheet_idx], false));
+    }
+    let before = wb.sheets[sheet_idx].clone();
+    wb.sheets[sheet_idx].filter_columns.clear();
+    wb.sheets[sheet_idx].filter_changed = true;
+    let after = wb.sheets[sheet_idx].clone();
+    wb.undo_redo.push(Action::Snapshot {
+        sheet_idx,
+        before: Box::new(before),
+        after: Box::new(after),
+    });
+    Ok(base_update(&wb.sheets[sheet_idx], false))
+}
+
+/// Replace the input checks of a sheet as one undoable step.
+#[tauri::command]
+pub fn set_validations(sheet_idx: usize, validations: Vec<DataValidation>, state: State<'_, AppState>) -> Result<SheetUpdate, String> {
+    let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    if sheet_idx >= wb.sheets.len() {
+        return Err("Sheet index out of bounds".to_string());
+    }
+    let clean = normalize_validations(validations)?;
+    let before = wb.sheets[sheet_idx].clone();
+    wb.sheets[sheet_idx].validations = clean;
+    wb.sheets[sheet_idx].validations_changed = true;
+    let after = wb.sheets[sheet_idx].clone();
+    wb.undo_redo.push(Action::Snapshot {
+        sheet_idx,
+        before: Box::new(before),
+        after: Box::new(after),
+    });
+    Ok(base_update(&wb.sheets[sheet_idx], false))
+}
+
+/// Add, change or remove the comment on one cell as one undoable step.
+#[tauri::command]
+pub fn set_comment(sheet_idx: usize, row: u32, col: u32, text: String, state: State<'_, AppState>) -> Result<SheetUpdate, String> {
+    let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    if sheet_idx >= wb.sheets.len() {
+        return Err("Sheet index out of bounds".to_string());
+    }
+    let before = wb.sheets[sheet_idx].clone();
+    let author = before
+        .comment_at(row, col)
+        .map(|c| c.author.clone())
+        .filter(|a| !a.trim().is_empty())
+        .unwrap_or_else(|| "Ledge".to_string());
+    wb.sheets[sheet_idx].set_comment(row, col, &text, &author);
+    let after = wb.sheets[sheet_idx].clone();
+    wb.undo_redo.push(Action::Snapshot {
+        sheet_idx,
+        before: Box::new(before),
+        after: Box::new(after),
+    });
+    Ok(base_update(&wb.sheets[sheet_idx], false))
+}
+
+/// Cells in a rectangle that break an input check, for the red marks.
+#[tauri::command]
+pub fn validation_marks(
+    sheet_idx: usize,
+    first_row: u32,
+    last_row: u32,
+    first_col: u32,
+    last_col: u32,
+    state: State<'_, AppState>,
+) -> Result<Vec<(u32, u32)>, String> {
+    let wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    Ok(broken_cells_in_rect(&wb, sheet_idx, first_row, last_row, first_col, last_col))
+}
+
+/// The list arrow and messages for one cell.
+#[tauri::command]
+pub fn validation_info(sheet_idx: usize, row: u32, col: u32, state: State<'_, AppState>) -> Result<ValidationInfo, String> {
+    let wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    Ok(validation::info_at(&wb, sheet_idx, row, col))
+}
+
+/// The values of the list check that covers a cell, for the dropdown.
+#[tauri::command]
+pub fn validation_list(sheet_idx: usize, row: u32, col: u32, state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    Ok(validation::list_at(&wb, sheet_idx, row, col))
+}
+
+/// The distinct values of one column inside the filter range, for the popup.
+#[tauri::command]
+pub fn filter_values(sheet_idx: usize, col: u32, state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    let sheet = wb
+        .sheets
+        .get(sheet_idx)
+        .ok_or_else(|| "Sheet index out of bounds".to_string())?;
+    Ok(filter::filter_values(sheet, col))
+}
+
+/// Rows the filter hides on a sheet, for the grid after a tab switch.
+#[tauri::command]
+pub fn filter_hidden(sheet_idx: usize, state: State<'_, AppState>) -> Result<Vec<u32>, String> {
+    let wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    let sheet = wb
+        .sheets
+        .get(sheet_idx)
+        .ok_or_else(|| "Sheet index out of bounds".to_string())?;
+    Ok(filter::hidden_rows(sheet))
+}
+
+/// Multi-key sort: the first key that tells two rows apart decides. Keys can
+/// be a value (A to Z, Z to A), a fill or text colour on top, or a custom list.
+/// One undo step; moved formulas shift their references.
+#[tauri::command]
+pub fn sort_range(
+    sheet_idx: usize,
+    first_row: u32,
+    last_row: u32,
+    first_col: u32,
+    last_col: u32,
+    header: bool,
+    keys: Vec<SortKey>,
+    state: State<'_, AppState>,
+) -> Result<SheetUpdate, String> {
+    let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    let order = {
+        let sheet = wb
+            .sheets
+            .get(sheet_idx)
+            .ok_or_else(|| "Sheet index out of bounds".to_string())?;
+        filter::sort_order(sheet, first_row, last_row, first_col, last_col, header, &keys)?
+    };
+    let start = if header { first_row + 1 } else { first_row };
+    let sources: Vec<Option<u32>> = order.into_iter().map(Some).collect();
+    wb.reorder_rows(sheet_idx, start, last_row, first_col, last_col, &sources)?;
+    finish_structural(&mut wb, sheet_idx)
+}
+
+/// What the colour rules show for the cells in a rectangle: the grid asks for
+/// the cells on screen after a rule, a value or a format changes.
+#[tauri::command]
+pub fn conditional_styles(
+    sheet_idx: usize,
+    first_row: u32,
+    last_row: u32,
+    first_col: u32,
+    last_col: u32,
+    state: State<'_, AppState>,
+) -> Result<Vec<ConditionalStyle>, String> {
+    let wb = state.workbook.lock().map_err(|e| e.to_string())?;
+    Ok(styles_in_rect(&wb, sheet_idx, first_row, last_row, first_col, last_col))
 }
 
 #[tauri::command]
@@ -312,11 +567,26 @@ pub fn rename_sheet(sheet_idx: usize, name: String, state: State<'_, AppState>) 
     if trimmed.is_empty() {
         return Err("Sheet name cannot be empty".to_string());
     }
-    if wb.sheets.iter().enumerate().any(|(i, s)| i != sheet_idx && s.name == trimmed) {
+    if wb.sheets.iter().enumerate().any(|(i, s)| i != sheet_idx && s.name.eq_ignore_ascii_case(&trimmed)) {
         return Err("A sheet with that name already exists".to_string());
     }
-    wb.sheets[sheet_idx].name = trimmed;
-    wb.sheets[sheet_idx].mark_layout_changed();
+    // Every formula that points at this sheet follows the new name.
+    let old = wb.sheets[sheet_idx].name.clone();
+    if old != trimmed {
+        for sheet in &mut wb.sheets {
+            for cell in sheet.cells.values_mut() {
+                if cell.raw_value.starts_with('=') {
+                    let updated = rename_sheet_in_formula(&cell.raw_value, &old, &trimmed);
+                    if updated != cell.raw_value {
+                        cell.raw_value = updated;
+                    }
+                }
+            }
+        }
+        wb.sheets[sheet_idx].name = trimmed;
+        wb.sheets[sheet_idx].mark_layout_changed();
+        FormulaEngine::new().evaluate_workbook(&mut wb);
+    }
     Ok(summarize(&wb))
 }
 
@@ -334,6 +604,8 @@ pub fn delete_sheet(sheet_idx: usize, state: State<'_, AppState>) -> Result<Work
     if wb.active_sheet >= wb.sheets.len() {
         wb.active_sheet = wb.sheets.len() - 1;
     }
+    // Formulas that read the deleted sheet become #REF!.
+    FormulaEngine::new().evaluate_workbook(&mut wb);
     Ok(summarize(&wb))
 }
 
@@ -348,6 +620,8 @@ pub fn move_sheet(from: usize, to: usize, state: State<'_, AppState>) -> Result<
         let sheet = wb.sheets.remove(from);
         wb.sheets.insert(to, sheet);
         wb.active_sheet = to;
+        // A 3D range reads sheets in tab order, so its value may change.
+        FormulaEngine::new().evaluate_workbook(&mut wb);
     }
     Ok(summarize(&wb))
 }
@@ -410,9 +684,8 @@ pub fn undo(state: State<'_, AppState>) -> Result<SheetUpdate, String> {
         match action {
             Action::SetCell { sheet_idx, row, col, old_cell, .. } => {
                 restore_cell(&mut wb.sheets[sheet_idx], row, col, old_cell);
-                let engine = FormulaEngine::new();
                 let mut coords = vec![(row, col)];
-                coords.extend(engine.evaluate_sheet(&mut wb.sheets[sheet_idx]));
+                coords.extend(recalc(&mut wb, sheet_idx));
                 return Ok(patch_update(&wb.sheets[sheet_idx], coords));
             }
             Action::SetRange { sheet_idx, changes } => {
@@ -420,14 +693,16 @@ pub fn undo(state: State<'_, AppState>) -> Result<SheetUpdate, String> {
                 for (row, col, old_cell, _) in changes {
                     restore_cell(&mut wb.sheets[sheet_idx], row, col, old_cell);
                 }
-                let engine = FormulaEngine::new();
-                coords.extend(engine.evaluate_sheet(&mut wb.sheets[sheet_idx]));
+                coords.extend(recalc(&mut wb, sheet_idx));
                 return Ok(patch_update(&wb.sheets[sheet_idx], coords));
             }
             Action::Snapshot { sheet_idx, before, .. } => {
                 wb.sheets[sheet_idx] = (*before).clone();
-                let engine = FormulaEngine::new();
-                engine.evaluate_sheet(&mut wb.sheets[sheet_idx]);
+                wb.sheets[sheet_idx].rules_changed = true;
+                wb.sheets[sheet_idx].filter_changed = true;
+                wb.sheets[sheet_idx].validations_changed = true;
+                wb.sheets[sheet_idx].comments_changed = true;
+                recalc(&mut wb, sheet_idx);
                 return Ok(full_update(&wb.sheets[sheet_idx]));
             }
         }
@@ -443,9 +718,8 @@ pub fn redo(state: State<'_, AppState>) -> Result<SheetUpdate, String> {
         match action {
             Action::SetCell { sheet_idx, row, col, new_cell, .. } => {
                 restore_cell(&mut wb.sheets[sheet_idx], row, col, new_cell);
-                let engine = FormulaEngine::new();
                 let mut coords = vec![(row, col)];
-                coords.extend(engine.evaluate_sheet(&mut wb.sheets[sheet_idx]));
+                coords.extend(recalc(&mut wb, sheet_idx));
                 return Ok(patch_update(&wb.sheets[sheet_idx], coords));
             }
             Action::SetRange { sheet_idx, changes } => {
@@ -453,14 +727,16 @@ pub fn redo(state: State<'_, AppState>) -> Result<SheetUpdate, String> {
                 for (row, col, _, new_cell) in changes {
                     restore_cell(&mut wb.sheets[sheet_idx], row, col, new_cell);
                 }
-                let engine = FormulaEngine::new();
-                coords.extend(engine.evaluate_sheet(&mut wb.sheets[sheet_idx]));
+                coords.extend(recalc(&mut wb, sheet_idx));
                 return Ok(patch_update(&wb.sheets[sheet_idx], coords));
             }
             Action::Snapshot { sheet_idx, after, .. } => {
                 wb.sheets[sheet_idx] = (*after).clone();
-                let engine = FormulaEngine::new();
-                engine.evaluate_sheet(&mut wb.sheets[sheet_idx]);
+                wb.sheets[sheet_idx].rules_changed = true;
+                wb.sheets[sheet_idx].filter_changed = true;
+                wb.sheets[sheet_idx].validations_changed = true;
+                wb.sheets[sheet_idx].comments_changed = true;
+                recalc(&mut wb, sheet_idx);
                 return Ok(full_update(&wb.sheets[sheet_idx]));
             }
         }
@@ -604,10 +880,7 @@ pub fn load_recovery(app: AppHandle, state: State<'_, AppState>) -> Result<Workb
     }
     let mut loaded = load_workbook_from_xlsx(&path.to_string_lossy())?;
     loaded.current_file_path = None;
-    let engine = FormulaEngine::new();
-    for sheet in &mut loaded.sheets {
-        engine.evaluate_sheet(sheet);
-    }
+    FormulaEngine::new().evaluate_workbook(&mut loaded);
     let summary = summarize(&loaded);
     let mut wb = state.workbook.lock().map_err(|e| e.to_string())?;
     *wb = loaded;
@@ -780,8 +1053,7 @@ pub fn import_csv_file(file_path: String, sheet_idx: usize, state: State<'_, App
             }
         }
     }
-    let engine = FormulaEngine::new();
-    engine.evaluate_sheet(&mut wb.sheets[sheet_idx]);
+    FormulaEngine::new().evaluate_workbook(&mut wb);
     Ok(full_update(&wb.sheets[sheet_idx]))
 }
 
@@ -804,9 +1076,7 @@ pub fn open_xlsx_file(file_path: String, app: AppHandle, state: State<'_, AppSta
         keep_parts::forget();
     }
     let engine = FormulaEngine::new();
-    for sheet in &mut loaded_wb.sheets {
-        engine.evaluate_sheet(sheet);
-    }
+    engine.evaluate_workbook(&mut loaded_wb);
 
     let summary = WorkbookSummary {
         sheet_names: loaded_wb.sheets.iter().map(|s| s.name.clone()).collect(),
@@ -853,7 +1123,26 @@ pub fn save_xlsx_file(file_path: String, app: AppHandle, state: State<'_, AppSta
                 }
             }
         }
-        None => plain,
+        None => {
+            // A new workbook has no old file to merge with, but its comments
+            // still need their own parts in the saved file.
+            if wb.sheets.iter().any(|sheet| !sheet.comments.is_empty()) {
+                let is_xlsm = file_path.to_ascii_lowercase().ends_with(".xlsm");
+                match keep_parts::merge_with_sheets(&plain, &plain, is_xlsm, &[], &wb.sheets) {
+                    Ok((merged, kept)) => {
+                        report.kept = kept.describe();
+                        report.notes = kept.notes.clone();
+                        merged
+                    }
+                    Err(err) => {
+                        report.notes.push(format!("the extra parts were not copied ({})", err));
+                        plain
+                    }
+                }
+            } else {
+                plain
+            }
+        }
     };
 
     std::fs::write(&file_path, bytes.clone()).map_err(|e| e.to_string())?;
@@ -883,6 +1172,8 @@ pub fn create_new_sheet(name: String, state: State<'_, AppState>) -> Result<Work
     };
     wb.sheets.push(SheetData::new(sheet_name));
     wb.active_sheet = wb.sheets.len() - 1;
+    // A formula that pointed at a sheet with this name now finds it.
+    FormulaEngine::new().evaluate_workbook(&mut wb);
 
     Ok(WorkbookSummary {
         sheet_names: wb.sheets.iter().map(|s| s.name.clone()).collect(),

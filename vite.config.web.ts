@@ -36,6 +36,13 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2020',
     sourcemap: false,
+    // Terser packs the screen code smaller than esbuild (60 KB gzip budget).
+    minify: 'terser',
+    terserOptions: {
+      compress: { passes: 3, toplevel: true },
+      mangle: { toplevel: true },
+      format: { comments: false },
+    },
   },
   resolve: {
     alias: [

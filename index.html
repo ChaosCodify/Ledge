@@ -91,6 +91,8 @@
           <button class="menu-item" data-action="rotate-down">Turn down 45°</button>
           <button class="menu-item" data-action="rotate-vertical">Vertical (90°)</button>
           <button class="menu-item" data-action="rotate-none">Flat (no rotation)</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="color-rules">Colour rules…</button>
         </div>
       </div>
       <div class="menu" id="menu-insert">
@@ -102,6 +104,8 @@
           <button class="menu-item" data-action="widget-open">Open the widget on this cell</button>
           <div class="menu-sep"></div>
           <button class="menu-item" data-action="js-cell">JavaScript cell…</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="comment">Comment on this cell…</button>
           <div class="menu-sep"></div>
           <button class="menu-item" data-action="extra-clear">Remove the extra on this cell</button>
         </div>
@@ -122,6 +126,8 @@
           <div class="menu-sep"></div>
           <button class="menu-item" data-action="hide-rows">Hide Rows</button>
           <button class="menu-item" data-action="hide-cols">Hide Columns</button>
+          <button class="menu-item" data-action="unhide-rows">Unhide Rows</button>
+          <button class="menu-item" data-action="unhide-cols">Unhide Columns</button>
           <button class="menu-item" data-action="show-rows">Show All Hidden Rows and Columns</button>
         </div>
       </div>
@@ -130,11 +136,14 @@
         <div class="menu-dropdown">
           <button class="menu-item" data-action="sort-asc">Sort A to Z (active column)</button>
           <button class="menu-item" data-action="sort-desc">Sort Z to A (active column)</button>
+          <button class="menu-item" data-action="sort-dialog">Sort… (several keys)</button>
           <div class="menu-sep"></div>
           <button class="menu-item" data-action="remove-duplicates">Remove Duplicate Rows</button>
           <div class="menu-sep"></div>
-          <button class="menu-item" data-action="filter-value">Filter Rows by Active Cell Value</button>
+          <button class="menu-item" data-action="filter-start">Filter… (arrows on the header row)</button>
           <button class="menu-item" data-action="clear-filter">Clear Filter</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-action="validations">Input checks (lists and limits)…</button>
           <div class="menu-sep"></div>
           <button class="menu-item" data-action="checks">Self-check…</button>
           <button class="menu-item" data-action="check-cell">Mark this cell as expected</button>
@@ -278,6 +287,22 @@
 
   <!-- Only filled while printing: the sheet as a paper-sized table. -->
   <div id="print-root" aria-hidden="true"></div>
+
+  <!-- Cell comment editor (Insert > Comment on this cell…) -->
+  <div class="dlg-overlay" id="comment-dialog" hidden>
+    <div class="dlg-box dlg-ask">
+      <div class="dlg-title">Comment on cell <span id="comment-cell"></span></div>
+      <textarea id="comment-text" class="comment-text" rows="4" spellcheck="true" placeholder="Type a note for this cell"></textarea>
+      <div class="dlg-footer">
+        <span class="dlg-hint" id="comment-hint"></span>
+        <span class="dlg-buttons">
+          <button class="dlg-btn" id="comment-delete">Delete</button>
+          <button class="dlg-btn" id="comment-cancel">Cancel</button>
+          <button class="dlg-btn dlg-btn-primary" id="comment-save">Save</button>
+        </span>
+      </div>
+    </div>
+  </div>
 
   <script>
     // A page can open in the second when a new build is being published: the
