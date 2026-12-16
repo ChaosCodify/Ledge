@@ -7,6 +7,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { showMessage } from './FileDialog';
+import { baseName, closeOn } from './ui';
 import { MediaItem, WidgetItem } from './Notebook';
 
 // ---- Reading a file as a data URL ----
@@ -62,11 +63,6 @@ export function forgetMedia(path: string): void {
 
 // ---- Video panel ----
 
-function baseName(path: string): string {
-  const parts = path.split(/[\\/]/);
-  return parts[parts.length - 1] || path;
-}
-
 /** Play a video from a cell. One panel at a time. */
 export async function openVideoPanel(item: MediaItem): Promise<void> {
   if (document.querySelector('.media-box')) return;
@@ -100,23 +96,14 @@ export async function openVideoPanel(item: MediaItem): Promise<void> {
   video.src = url;
 
   const close = (): void => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     video.pause();
     video.removeAttribute('src');
     video.load();
     overlay.remove();
   };
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    }
-  };
+  const off = closeOn(overlay, close);
   box.querySelector('.media-close')?.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
   video.focus();
 }
 
@@ -171,20 +158,11 @@ export async function openWidgetPanel(item: WidgetItem): Promise<void> {
   frame.title = item.title || 'Widget';
 
   const close = (): void => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    }
-  };
+  const off = closeOn(overlay, close);
   box.querySelector('.media-close')?.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
 }
 
 // ---- JavaScript cells ----
@@ -298,10 +276,16 @@ export function openScriptDialog(host: ScriptHost): void {
   let lastResult: ScriptResult | null = null;
 
   const close = (): void => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     host.remember(code.value);
     overlay.remove();
   };
+  const off = closeOn(overlay, close, 'Escape', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      run();
+    }
+  });
 
   const run = (): void => {
     lastResult = null;
@@ -320,16 +304,6 @@ export function openScriptDialog(host: ScriptHost): void {
     });
   };
 
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      run();
-    }
-  };
-
   runButton.addEventListener('click', run);
   putButton.addEventListener('click', () => {
     if (!lastResult?.ok) return;
@@ -345,9 +319,5 @@ export function openScriptDialog(host: ScriptHost): void {
       });
   });
   box.querySelector('[data-act="close"]')?.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
   code.focus();
 }

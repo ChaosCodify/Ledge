@@ -1,6 +1,8 @@
 // Filter popup and multi-key Sort dialog. The rule engine and the sort order
 // live in Rust; this file draws the controls and sends the choice.
 
+import { esc } from './ui';
+
 export interface FilterColumnData {
   col: number;
   kind: string;
@@ -46,9 +48,6 @@ function make(tag: string, cls: string, html = ''): HTMLElement {
   return el;
 }
 
-function esc(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-}
 
 function messageOf(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);

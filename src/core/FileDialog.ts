@@ -5,6 +5,7 @@
 // theme variables and look the same in soft light and dark.
 
 import { invoke } from '@tauri-apps/api/core';
+import { closeOn } from './ui';
 
 interface FolderEntry {
   name: string;
@@ -104,10 +105,11 @@ export function chooseFile(request: FileDialogRequest): Promise<string | null> {
     let pickedFile: string | null = null;
 
     const close = (value: string | null) => {
-      document.removeEventListener('keydown', onKey, true);
+      off();
       overlay.remove();
       resolve(value);
     };
+    const off = closeOn(overlay, () => close(null));
 
     const setHint = (text: string) => {
       hint.textContent = text;
@@ -193,10 +195,7 @@ export function chooseFile(request: FileDialogRequest): Promise<string | null> {
     };
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        close(null);
-      } else if (event.key === 'Enter') {
+      if (event.key === 'Enter') {
         event.preventDefault();
         if (event.target === pathInput) {
           void load(pathInput.value.trim());
@@ -218,9 +217,6 @@ export function chooseFile(request: FileDialogRequest): Promise<string | null> {
       else if (action === 'go') void load(pathInput.value.trim());
     });
 
-    overlay.addEventListener('mousedown', (event) => {
-      if (event.target === overlay) close(null);
-    });
     // Keys typed in the box must not reach the grid shortcuts behind it.
     box.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') event.stopPropagation();
@@ -258,20 +254,11 @@ export function confirmDialog(message: string, options: { title?: string; ok?: s
     (box.querySelector('.dlg-message') as HTMLElement).textContent = message;
 
     const finish = (value: boolean) => {
-      document.removeEventListener('keydown', onKey, true);
+      off();
       overlay.remove();
       resolve(value);
     };
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        finish(false);
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        finish(true);
-      }
-    };
+    const off = closeOn(overlay, () => finish(false), 'EscapeEnter');
 
     const okBtn = box.querySelector('[data-act="ok"]') as HTMLButtonElement;
     const cancelBtn = box.querySelector('[data-act="cancel"]') as HTMLButtonElement;
@@ -279,14 +266,10 @@ export function confirmDialog(message: string, options: { title?: string; ok?: s
     cancelBtn.textContent = options.cancel ?? 'Cancel';
     okBtn.addEventListener('click', () => finish(true));
     cancelBtn.addEventListener('click', () => finish(false));
-    overlay.addEventListener('mousedown', (event) => {
-      if (event.target === overlay) finish(false);
-    });
     box.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') event.stopPropagation();
     });
 
-    document.addEventListener('keydown', onKey, true);
     okBtn.focus();
   });
 }
@@ -320,16 +303,11 @@ export function choiceDialog(message: string, options: { title?: string; buttons
 
     const buttons = box.querySelector('.dlg-buttons') as HTMLElement;
     const finish = (value: string | null) => {
-      document.removeEventListener('keydown', onKey, true);
+      off();
       overlay.remove();
       resolve(value);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        finish(null);
-      }
-    };
+    const off = closeOn(overlay, () => finish(null));
 
     let first: HTMLButtonElement | null = null;
     for (const spec of options.buttons) {
@@ -340,14 +318,10 @@ export function choiceDialog(message: string, options: { title?: string; buttons
       buttons.appendChild(button);
       if (!first) first = button;
     }
-    overlay.addEventListener('mousedown', (event) => {
-      if (event.target === overlay) finish(null);
-    });
     box.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') event.stopPropagation();
     });
 
-    document.addEventListener('keydown', onKey, true);
     first?.focus();
   });
 }
@@ -374,25 +348,16 @@ export function showMessage(message: string, title = 'Ledge'): Promise<void> {
     (box.querySelector('.dlg-message') as HTMLElement).textContent = message;
 
     const finish = () => {
-      document.removeEventListener('keydown', onKey, true);
+      off();
       overlay.remove();
       resolve();
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' || event.key === 'Enter') {
-        event.preventDefault();
-        finish();
-      }
-    };
+    const off = closeOn(overlay, finish, 'EscapeEnter');
 
     (box.querySelector('[data-act="ok"]') as HTMLElement).addEventListener('click', finish);
-    overlay.addEventListener('mousedown', (event) => {
-      if (event.target === overlay) finish();
-    });
     box.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') event.stopPropagation();
     });
-    document.addEventListener('keydown', onKey, true);
     (box.querySelector('[data-act="ok"]') as HTMLElement).focus();
   });
 }

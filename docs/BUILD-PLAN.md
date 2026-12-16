@@ -131,6 +131,10 @@ Still open in this phase:
 - [x] Hand-hidden rows and columns move with the data on Insert/Delete Row
       and Column (fixed 2026-12-16); the hidden row no longer stays on the
       old row number.
+- [x] Right-click a row or column header opens Insert / Delete / Hide /
+      Unhide rows or columns (2026-12-16), with the labels and actions of the
+      Sheet menu; a right-click inside a multi-row or column selection keeps
+      the selection.
 - [ ] F4 repeats the last action.
 - [ ] Hyperlinks: type one, click to open, keep it on save (review L4).
 - [ ] Borders and fill made easy, plus a short list of cell styles (review L5).
@@ -657,9 +661,12 @@ bundle. Cell comments (2026-12-15) brought it to 63.93 kB. After the unhide/F4
 step and removing duplicate log lines: 63.92 kB (+1.2 kB lazy chunk), 5.86 kB
 CSS, 0.08 kB JS left. After the 2026-12-16 fixes (Shift+click headers, hidden
 rows/columns move on insert/delete) and a few more removed error logs: 63.94 kB
-(+1.23 kB lazy chunk), 5.86 kB CSS, 0.06 kB JS left. The next big screen
-feature will not fit without moving code to Rust or trimming old screen code;
-ask the owner before changing the cap.
+(+1.23 kB lazy chunk), 5.86 kB CSS, 0.06 kB JS left. The right-click header
+menu (2026-12-16) fits at the same 63.94 kB because dialog close wiring moved
+to one shared helper (`src/core/ui.ts`), with shared text helpers and a few
+shortened messages. The next big screen feature will not fit without moving
+code to Rust or trimming old screen code; ask the owner before changing the
+cap.
 
 ## Resource budget (new rule, 2026-12-11)
 
@@ -675,10 +682,10 @@ that is a second app, not a phase.
 What we control, and the rules from now on:
 
 - Entire frontend stays under **64 KB gzip JavaScript** and **8 KB gzip CSS**.
-  Measured after the 2026-12-16 fixes: 63.94 KB JS (+1.23 KB lazy chunk),
-  5.86 KB CSS, so 0.06 KB of JavaScript is left. The web build is 61.43 KB JS,
-  5.83 KB CSS plus a 4617 kB engine. Check this every phase. New work goes in
-  Rust when it can.
+  Measured after the 2026-12-16 right-click header menu: 63.94 KB JS (+1.23 KB
+  lazy chunk), 5.86 KB CSS, so 0.06 KB of JavaScript is left. The web build is
+  61.43 KB JS, 5.83 KB CSS plus a 4617 kB engine. Check this every phase. New
+  work goes in Rust when it can.
 - The UI must not block on file work. Edits stay under one frame of work.
 - Startup target: window with a usable grid in under 1 second on that PC, and
   idle CPU near zero (no timers except the autosave one).

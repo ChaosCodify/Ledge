@@ -2,6 +2,8 @@
 // them up or down, remove, and save the whole list in one step. Rust checks
 // and stores the rules; this file only draws the form.
 
+import { closeOn, esc } from './ui';
+
 export interface ColorRuleData {
   ranges: string;
   kind: string;
@@ -113,10 +115,6 @@ function messageOf(err: unknown): string {
   return text.replace(/^Error:\s*/, '');
 }
 
-function esc(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-}
-
 function colorValue(value: string, fallback: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
 }
@@ -211,25 +209,21 @@ export function openColorRulesDialog(opts: ColorRulesOptions): void {
   };
 
   const close = () => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
-  const onKey = (event: KeyboardEvent) => {
+  const off = closeOn(overlay, close, '', (event) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     if (editing !== null) {
       editing = null;
       render();
     } else close();
-  };
-  document.addEventListener('keydown', onKey, true);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
   });
 
   const renderList = () => {
     if (rules.length === 0) {
-      listEl.innerHTML = '<p class="cf-empty">No colour rules on this sheet.</p>';
+      listEl.innerHTML = '<p class="cf-empty">No colour rules here.</p>';
       return;
     }
     listEl.innerHTML = rules

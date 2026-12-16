@@ -3,6 +3,8 @@
 // The Rust side reads both files and sends only the changed cells. This file
 // draws the report. Nothing here compares values, so a big file stays quick.
 
+import { baseName, closeOn } from './ui';
+
 export interface CellDiff {
   row: number;
   col: number;
@@ -27,11 +29,6 @@ export interface DiffReport {
   left_only: number;
   right_only: number;
   truncated: boolean;
-}
-
-function baseName(path: string): string {
-  const parts = path.split(/[\\/]/);
-  return parts[parts.length - 1] || path;
 }
 
 /** Short text for one cell value. Long text stops at 50 letters. */
@@ -144,20 +141,11 @@ export function openDiff(report: DiffReport) {
   }
 
   const close = () => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' || event.key === 'Enter') {
-      event.preventDefault();
-      close();
-    }
-  };
+  const off = closeOn(overlay, close, 'EscapeEnter');
 
   box.querySelector('[data-act="close"]')?.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
   (box.querySelector('[data-act="close"]') as HTMLButtonElement | null)?.focus();
 }

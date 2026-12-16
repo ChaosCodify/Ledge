@@ -1,6 +1,8 @@
 // Version history: pick a saved copy from the list, then restore it or save it
 // elsewhere. The copies come from the Rust side; this file only draws the box.
 
+import { closeOn } from './ui';
+
 export interface VersionInfo {
   id: string;
   time_ms: number;
@@ -92,16 +94,10 @@ export function openVersionHistory(versions: VersionInfo[], actions: VersionActi
   });
 
   const close = () => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
-
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    }
-  };
+  const off = closeOn(overlay, close);
 
   box.querySelector('[data-act="restore"]')?.addEventListener('click', () => {
     close();
@@ -111,10 +107,6 @@ export function openVersionHistory(versions: VersionInfo[], actions: VersionActi
     close();
     actions.onCopy(versions[index]);
   });
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
   pick(0);
   list.focus();
 }

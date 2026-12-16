@@ -16,6 +16,18 @@ makes it yet (no intersection operator).
 
 ## Just added (verify first)
 
+- **Right-click on row and column headers (2026-12-16).** A right-click on a
+  row or column header opens Insert / Delete / Hide / Unhide rows or columns
+  (same labels and actions as the Sheet menu). A right-click inside a
+  multi-row or multi-column selection keeps the selection. The right mouse
+  button no longer acts as a left click on the grid. Dialog close wiring moved
+  to one shared helper `src/core/ui.ts` (plus shared `esc` and `baseName`), so
+  the menu fits the cap. **Web build checked on 2026-12-16** in headless
+  Chromium (49 checks, including every tested dialog closing on Escape and
+  backdrop click). **Desktop window: not checked by hand**; the desktop file
+  picker was not driven. Sizes: desktop 63.94 KB gzip JS (+1.23 KB lazy chunk),
+  5.86 KB gzip CSS; browser 61.43 KB gzip JS, 5.83 KB gzip CSS, engine 4617 kB
+  — inside the 64 KB / 8 KB budget (0.06 KB JS headroom).
 - **Unhide one row or column, and F4 `$` locks (2026-12-15; fixes 2026-12-16).**
   Sheet > Unhide Rows / Unhide Columns shows the rows or columns hidden by hand
   inside the selection (select across them first); rows hidden by a filter stay
@@ -29,9 +41,9 @@ makes it yet (no intersection operator).
   repeated the status bar, plus a few rare error-log calls, were removed to make
   room. **Web build checked on 2026-12-16** in headless Chromium (31 checks).
   **Desktop window: not checked by hand.** The owner's F4 test ran an old desktop
-  build (its log still had the removed "Set cell" lines). Close the open
-  `ledge.exe` and run `npm run tauri build` to get the new desktop app (the build
-  could not replace the open file on 2026-12-16). Sizes: desktop 63.94 KB gzip JS
+  build (its log still had the removed "Set cell" lines). The desktop exe was rebuilt on 2026-12-16
+  after the Ledge window was closed (`npm run tauri -- build --no-bundle`), but
+  the desktop window still needs a hand check. Sizes: desktop 63.94 KB gzip JS
   (+1.23 KB lazy chunk),
   5.86 KB gzip CSS; browser 61.43 KB gzip JS, 5.83 KB gzip CSS, engine 4617 kB —
   inside the 64 KB / 8 KB budget (only 0.06 KB JS headroom).

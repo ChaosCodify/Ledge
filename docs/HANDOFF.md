@@ -4,7 +4,7 @@ This file is a self-contained picture of the project: what it is, what works,
 what the rules are, what is left, and how to pick the next feature. It is meant
 for another AI or a new developer who will help choose and build features.
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-16.
 
 ---
 
@@ -76,6 +76,7 @@ src/grid/Editor.ts         in-cell editor overlay
 src/grid/Autofill.ts       fill handle series (numbers, text, dates, day/month lists)
 src/core/settings.ts       settings store (localStorage) + Settings dialog
 src/core/FileDialog.ts     own themed Open/Save browser, ask and tell popups
+src/core/ui.ts             shared dialog close wiring (Escape/backdrop) and text helpers
 src/core/DebugShell.ts     toasts + debug shell
 src-tauri/src/commands.rs  every Tauri command, plus CSV parse helpers
 src-tauri/src/model/       workbook, sheet, cell, undo/redo (snapshot actions)
@@ -105,9 +106,10 @@ tools/make_icon.py         draws app-icon.png, then `npx tauri icon app-icon.png
 - Frontend: **≤ 64 KB gzip JS**, **≤ 8 KB gzip CSS** (the owner raised the JS
   cap from 60 KB on 2026-12-15 for Phase 17).
 - Current: **63.94 KB gzip JS (+1.23 KB lazy chunk), 5.86 KB gzip CSS** (only
-  0.06 KB of JS headroom; measured after the 2026-12-16 fixes and log
-  trimming, both builds minified with terser). The browser build is 61.43 KB
-  gzip JS, 5.83 KB gzip CSS plus a 4617 kB WebAssembly engine.
+  0.06 KB of JS headroom; measured after the 2026-12-16 right-click header
+  menu, after moving dialog close wiring into `src/core/ui.ts` and trimming
+  logs/messages; both builds minified with terser). The browser build is
+  61.43 KB gzip JS, 5.83 KB gzip CSS plus a 4617 kB WebAssembly engine.
 - No UI framework, no icon packs, no web fonts, no animation libraries.
 - Keep Rust dependencies few: WebView2 is the heavy part; keep our own part tiny.
 
@@ -136,7 +138,8 @@ tools/make_icon.py         draws app-icon.png, then `npx tauri icon app-icon.png
   Unhide Rows / Unhide Columns shows the rows or columns hidden by hand inside
   the selection; select across them first. Shift+click on a row or column
   header extends the selection; hand-hidden rows and columns move with the
-  data on insert/delete (2026-12-16).
+  data on insert/delete (2026-12-16). Right-click on a row or column header
+  opens Insert / Delete / Hide / Unhide for that row or column (2026-12-16).
 - F4 flips the `$` locks on the reference at the cursor while editing a cell
   or the formula bar (A1 → $A$1 → A$1 → $A1 → A1). F4 repeat-last-action is
   not built.

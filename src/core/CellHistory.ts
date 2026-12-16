@@ -1,5 +1,7 @@
 // One cell's own edit history. Read-only: it shows what changed and when.
 
+import { closeOn } from './ui';
+
 export interface CellChange {
   row: number;
   col: number;
@@ -58,18 +60,9 @@ export function showCellHistory(address: string, changes: CellChange[]) {
   document.body.appendChild(overlay);
 
   const close = () => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    }
-  };
+  const off = closeOn(overlay, close);
   box.querySelector('[data-act="close"]')?.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
 }

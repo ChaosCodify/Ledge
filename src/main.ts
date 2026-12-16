@@ -298,7 +298,7 @@ class App {
     void this.loadThemes();
     this.installCloseGuard();
     this.updateTitle();
-    logger.user('Welcome to Ledge. This is a beta: keep a copy of important files.');
+    logger.user('Welcome to Ledge beta. Keep a copy of important files.');
     this.maybeAutoDumpLog();
     this.renderRecentMenu();
     this.installDragDrop();
@@ -410,7 +410,7 @@ class App {
       if (!inTauri()) {
         // A page cannot close a tab that it did not open. Say so, and leave the
         // close guard on in case the user uses the tab's own close button.
-        await showMessage('Your browser owns this tab. Close it with the X on the tab.', 'Close Ledge');
+        await showMessage('Your browser owns this tab. Close it with the tab X.', 'Close Ledge');
         return;
       }
       this.closingAllowed = true;
@@ -532,7 +532,7 @@ class App {
     const head = { bold: true, bg_color: '#EDE4D3' };
     const edits: Array<{ row: number; col: number; raw_value?: string; format?: Record<string, unknown> }> = [
       { row: 1, col: 1, raw_value: 'Ledge sample', format: { bold: true, font_size: 16 } },
-      { row: 2, col: 1, raw_value: 'Open a real file with File > Open, or drop an .xlsx file on the window.', format: { italic: true } },
+      { row: 2, col: 1, raw_value: 'Open a file with File > Open, or drop an .xlsx on the window.', format: { italic: true } },
       { row: 4, col: 1, raw_value: 'Item', format: head },
       { row: 4, col: 2, raw_value: 'Cost', format: head },
       { row: 4, col: 3, raw_value: 'Qty', format: head },
@@ -1611,10 +1611,7 @@ class App {
   /** A break above the active row; run it again to remove that break. */
   private togglePageBreakAtActiveRow() {
     const row = this.selection.activeRow;
-    if (row < 2) {
-      logger.warn('A page break needs a row below row 1.');
-      return;
-    }
+    if (row < 2) return;
     const current = this.sheetData?.row_breaks ?? [];
     const next = current.includes(row) ? current.filter((r) => r !== row) : [...current, row];
     void this.setPageBreaks(next);
@@ -1869,7 +1866,7 @@ class App {
       if (activeRow === rect.r1 && activeCol >= rect.c1 && activeCol <= rect.c2) {
         await this.openFilterPopupAt(activeCol);
       } else {
-        this.statusText.textContent = 'This sheet has a filter: click an arrow on its header row, or use Clear Filter';
+        this.statusText.textContent = 'This sheet has a filter: click an arrow on its header row';
       }
       return;
     }
@@ -1887,7 +1884,7 @@ class App {
     while (r.minRow > 1 && rowHas(r.minRow - 1)) r.minRow--;
     while (r.minCol > 1 && colHas(r.minCol - 1)) r.minCol--;
     if (r.maxRow <= r.minRow) {
-      this.statusText.textContent = 'Put the cursor in the table you want to filter first';
+      this.statusText.textContent = 'Put the cursor in the table first';
       return;
     }
     const range = `${this.selection.indexToCol(r.minCol)}${r.minRow}:${this.selection.indexToCol(r.maxCol)}${r.maxRow}`;
@@ -2104,7 +2101,7 @@ class App {
       const tab = document.createElement('div');
       tab.className = `sheet-tab ${idx === activeIdx ? 'active' : ''}`;
       tab.textContent = name;
-      tab.title = 'Double-click to rename, right-click to delete, drag to move';
+      tab.title = 'Double-click to rename, right-click to delete';
       tab.draggable = true;
 
       tab.addEventListener('dragstart', (e) => {
@@ -2465,6 +2462,7 @@ class App {
 
     // Mouse Selection & Drag
     this.canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
       const rect = this.canvas.getBoundingClientRect();
       const clickX = e.clientX - rect.left;
       const clickY = e.clientY - rect.top;
@@ -2569,11 +2567,43 @@ class App {
       }
     });
 
-    // Right-click: pick the cell under the pointer, then a small menu.
+    // Right-click: a menu for a row or column header, or for the cell under the pointer.
     this.canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       const rect = this.canvas.getBoundingClientRect();
-      const hit = this.viewport.getCellAtPixel(e.clientX - rect.left, e.clientY - rect.top);
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const rows = px <= this.viewport.rowHeaderWidth && py > this.viewport.colHeaderHeight;
+      const cols = py <= this.viewport.colHeaderHeight && px > this.viewport.rowHeaderWidth;
+      if (rows || cols) {
+        const hit = this.viewport.getCellAtPixel(
+          rows ? this.viewport.rowHeaderWidth + 4 : px,
+          rows ? py : this.viewport.colHeaderHeight + 4
+        );
+        if (!hit) return;
+        const r = this.selection.getNormalizedRange();
+        if (rows) {
+          if (!(r.minCol === 1 && r.maxCol >= (this.sheetData?.max_col ?? 1) && hit.row >= r.minRow && hit.row <= r.maxRow)) {
+            this.selectRow(hit.row);
+          }
+        } else if (!(r.minRow === 1 && r.maxRow >= (this.sheetData?.max_row ?? 1) && hit.col >= r.minCol && hit.col <= r.maxCol)) {
+          this.selectColumn(hit.col);
+        }
+        if (this.editor.isEditing) this.editor.commit();
+        const actions = rows
+          ? ['insert-row', 'delete-row', 'hide-rows', 'unhide-rows']
+          : ['insert-col', 'delete-col', 'hide-cols', 'unhide-cols'];
+        openContextMenu(
+          e.clientX,
+          e.clientY,
+          actions.map((action) => ({
+            label: (document.querySelector(`[data-action="${action}"]`) as HTMLElement).textContent!,
+            run: () => this.handleMenuAction(action),
+          }))
+        );
+        return;
+      }
+      const hit = this.viewport.getCellAtPixel(px, py);
       if (!hit) return;
       const anchor = this.anchorOf(hit.row, hit.col);
       if (!this.selection.isCellSelected(anchor.row, anchor.col)) {
@@ -3627,7 +3657,7 @@ class App {
   /** We can only write real .xlsx right now, so never save under another name. */
   private savePathOk(path: string): boolean {
     if (/\.xlsx$/i.test(path.trim())) return true;
-    void showMessage('Ledge can only save .xlsx files for now. Give the file a name that ends in .xlsx.', 'Save');
+    void showMessage('Ledge saves .xlsx files only. Give the name an .xlsx end.', 'Save');
     return false;
   }
 
@@ -3744,7 +3774,7 @@ class App {
   private async saveNotebookSidecar() {
     const where = await saveNotebook(this.currentFilePath, this.notebook);
     if (where === 'local' && this.currentFilePath) {
-      logger.warn('Could not write the notes file next to the workbook, kept it on this computer only');
+      logger.warn('Could not write the notes file next to the workbook; kept it here only');
     }
   }
 
@@ -3863,7 +3893,7 @@ class App {
     }
     if (table.length === 0) {
       await showMessage(
-        'That file has no rows Ledge can read. Use a CSV with a header row, or a JSON list of objects.',
+        'No rows to read. Use a CSV with a header row, or a JSON list of objects.',
         'Data file'
       );
       return;
@@ -4079,7 +4109,7 @@ class App {
   private async openWidgetOnActiveCell() {
     const extra = this.cellExtra(this.selection.activeRow, this.selection.activeCol);
     if (!extra.widget) {
-      await showMessage('No widget sits on the active cell. Insert one with Insert ▸ Widget in this cell…', 'Widget');
+      await showMessage('No widget on the active cell. Use Insert ▸ Widget in this cell…', 'Widget');
       return;
     }
     await openWidgetPanel(extra.widget);

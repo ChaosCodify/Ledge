@@ -5,6 +5,7 @@
 // same place. Nothing leaves the computer, and nothing polls the disk.
 
 import { DataSource } from './Notebook';
+import { baseName, closeOn } from './ui';
 
 /** A huge file would freeze the sheet, so a table stops at these limits. */
 const MAX_ROWS = 20000;
@@ -153,11 +154,6 @@ export interface DataTablesHost {
   add: () => void;
 }
 
-function baseName(path: string): string {
-  const parts = path.split(/[\\/]/);
-  return parts[parts.length - 1] || path;
-}
-
 /** 1, 2 -> "A1". */
 function cellName(row: number, col: number): string {
   let letters = '';
@@ -188,7 +184,7 @@ export function openDataTablesDialog(sources: DataSource[], host: DataTablesHost
   box.className = 'dlg-box dlg-data';
   box.innerHTML = `
     <div class="dlg-title">Data tables</div>
-    <p class="dlg-message">Each table is a block of cells that comes from a file on this computer. Refresh reads the files again and writes the rows back into the same place. Nothing is sent anywhere.</p>
+    <p class="dlg-message">Each table reads a block of cells from a file on this computer. Refresh reads the file again and puts the rows back in the same place. Nothing leaves this computer.</p>
     <div class="data-list"></div>
     <div class="dlg-footer">
       <span class="dlg-hint"></span>
@@ -249,22 +245,12 @@ export function openDataTablesDialog(sources: DataSource[], host: DataTablesHost
   };
 
   const close = (): void => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
-
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    }
-  };
+  const off = closeOn(overlay, close);
 
   box.querySelector('[data-act="close"]')?.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
 
   box.querySelector('[data-act="add"]')?.addEventListener('click', () => {
     close();

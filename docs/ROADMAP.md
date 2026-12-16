@@ -87,6 +87,8 @@ special cases — each must be broadly useful.
 - [x] Unhide one row or column inside the selection, and F4 flips `$` locks in
       a reference while editing (2026-12-15); Shift+click headers extend the
       selection and hidden rows/columns shift on insert/delete (2026-12-16)
+- [x] Right-click a row or column header for Insert, Delete, Hide and Unhide
+      rows or columns (2026-12-16)
 - [x] Multiple sheets persisted + styled
 - [x] Freeze header row quick-toggle
 

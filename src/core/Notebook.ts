@@ -9,6 +9,7 @@
 // localStorage, so the web build works unchanged.
 
 import { invoke } from '@tauri-apps/api/core';
+import { closeOn } from './ui';
 
 export interface SheetCheck {
   /** Sheet name as written when the check was made. */
@@ -398,7 +399,7 @@ export function openChecksDialog(book: Notebook, host: ChecksHost): void {
 
   const close = (): void => {
     token++;
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
 
@@ -425,23 +426,16 @@ export function openChecksDialog(book: Notebook, host: ChecksHost): void {
     void render();
   };
 
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    } else if (event.key === 'Delete' && selected >= 0) {
+  const off = closeOn(overlay, close, 'Escape', (event) => {
+    if (event.key === 'Delete' && selected >= 0) {
       event.preventDefault();
       removeCheck();
     }
-  };
+  });
 
   box.querySelector('[data-act="add"]')?.addEventListener('click', addCheck);
   box.querySelector('[data-act="remove"]')?.addEventListener('click', removeCheck);
   box.querySelector('[data-act="close"]')?.addEventListener('click', close);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
-  });
-  document.addEventListener('keydown', onKey, true);
 
   void render();
   box.querySelector<HTMLButtonElement>('[data-act="add"]')?.focus();

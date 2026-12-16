@@ -4,6 +4,38 @@ All dates are local. Version numbers follow `major.minor.patch`; the app is at
 0.3.0 because it is complete enough to use every day, not because every Excel
 feature is in.
 
+## Unreleased — right-click menu on row and column headers (2026-12-16)
+
+- **Right-click on a row or column header** opens a small menu with the Sheet
+  menu commands: Insert Row(s) Above, Delete Row(s), Hide Rows, Unhide Rows;
+  and Insert Column(s) Left, Delete Column(s), Hide Columns, Unhide Columns.
+  The labels and actions come from the Sheet menu, so they stay in step. If
+  you right-click inside a selection of rows or columns, the selection stays
+  (select rows 4–7, right-click row 6, Hide Rows: all four rows hide).
+  Right-click on a cell still opens the cell menu (Cut, Copy, Paste, ...).
+- **Fix:** the right mouse button no longer acts as a left click on the grid.
+  Before, a right-click on a header collapsed a multi-row or multi-column
+  selection to one row or column before the menu opened.
+- **Smaller build:** dialog close wiring (Escape / Enter / click on the dark
+  backdrop) moved into one shared helper `src/core/ui.ts`, with shared text
+  helpers (`esc`, `baseName`), a few long messages shortened and one log line
+  removed, so the header menu fits.
+- **Sizes:** desktop build 63.94 KB gzip JS (plus 1.23 KB lazy chunk), 5.86 KB
+  gzip CSS. Browser build 61.43 KB gzip JS, 5.83 KB gzip CSS, engine 4617 kB.
+  Inside the 64 KB / 8 KB budget (0.06 KB JS headroom).
+- **Not checked by hand:** the Tauri desktop window, and the desktop file
+  picker dialog (Choose File / Save), which uses the shared close helper; the
+  browser build uses the browser's own picker. Rust tests pass (141 app, 126
+  browser engine; no Rust changed). Both builds pass. Headless Chromium on
+  2026-12-16 with the web app on the sample sheet passed 49 checks: row and
+  column header right-click menus and their Hide / Insert / Delete / Unhide
+  actions with a hidden row or column in place; a right-click inside a 3-row
+  or 3-column selection keeps it; cell right-click and the corner still work;
+  Colour rules, Input checks, Sort, Data tables, Self-check, Version history
+  message, JavaScript cell and Delete sheet confirm close on Escape (Enter
+  and Ctrl+Enter work too), and Colour rules closes on a backdrop click. No
+  console errors.
+
 ## Unreleased — unhide one row or column, and F4 `$` locks
 
 - **Sheet > Unhide Rows / Unhide Columns** shows the rows or columns hidden by

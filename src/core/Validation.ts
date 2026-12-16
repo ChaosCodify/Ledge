@@ -2,6 +2,8 @@
 // a sheet, and the dropdown popup for a list rule. Rust checks and stores the
 // rules; this file only draws the form and sends the list of rules.
 
+import { closeOn, esc } from './ui';
+
 export interface ValidationData {
   ranges: string;
   /** "", "whole", "decimal", "list", "date", "time", "textLength", "custom" or "other". */
@@ -61,10 +63,6 @@ const STYLES: Array<[string, string]> = [
   ['warning', 'Warning (yellow)'],
   ['information', 'Information (blue)'],
 ];
-
-function esc(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-}
 
 function messageOf(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);
@@ -218,20 +216,16 @@ export function openValidationDialog(opts: ValidationDialogOptions): void {
   };
 
   const close = () => {
-    document.removeEventListener('keydown', onKey, true);
+    off();
     overlay.remove();
   };
-  const onKey = (event: KeyboardEvent) => {
+  const off = closeOn(overlay, close, '', (event) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     if (editing !== null) {
       editing = null;
       render();
     } else close();
-  };
-  document.addEventListener('keydown', onKey, true);
-  overlay.addEventListener('mousedown', (event) => {
-    if (event.target === overlay) close();
   });
   // Keys typed in the form must not reach the grid shortcuts behind it.
   overlay.addEventListener('keydown', (event) => {
@@ -240,7 +234,7 @@ export function openValidationDialog(opts: ValidationDialogOptions): void {
 
   const renderList = () => {
     if (rules.length === 0) {
-      listEl.innerHTML = '<p class="cf-empty">No input checks on this sheet.</p>';
+      listEl.innerHTML = '<p class="cf-empty">No input checks here.</p>';
       return;
     }
     listEl.innerHTML = rules

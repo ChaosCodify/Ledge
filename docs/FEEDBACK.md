@@ -23,6 +23,7 @@ Score every candidate feature 1–3 on each axis, then multiply to prioritize.
 | 17 | Filter dropdown with rules | 3 | 3 | 2 | 18 | Done (Phase 18) |
 | 18 | Cell comments / notes | 3 | 3 | 2 | 18 | Done (2026-12-15) |
 | 19 | Unhide one row/column, F4 `$` toggle | 3 | 3 | 2 | 18 | Done (2026-12-15) |
+| 20 | Right-click menu on row and column headers | 3 | 3 | 2 | 18 | Done (2026-12-16) |
 
 ## Instructions
 
@@ -32,6 +33,27 @@ Score every candidate feature 1–3 on each axis, then multiply to prioritize.
 - Anything < 10 → drop or park.
 
 ## What changed since last release
+
+Date: 2026-12-16 (right-click menu on row and column headers)
+
+- Right-click a row header or a column header: a small menu opens with
+  Insert Row(s) Above / Delete Row(s) / Hide Rows / Unhide Rows, or Insert
+  Column(s) Left / Delete Column(s) / Hide Columns / Unhide Columns. The
+  labels and actions come from the Sheet menu.
+- The right mouse button no longer acts as a left click on the grid. Before,
+  a right-click on a header collapsed a multi-row or multi-column selection to
+  one row or column before the menu opened.
+- To stay under the 64 KB cap, the dialog close wiring moved into one shared
+  helper `src/core/ui.ts` (also shared `esc` and `baseName`), a few messages
+  got shorter, and one log line was removed.
+- Sizes: desktop 63.94 KB gzip JS (+1.23 KB lazy chunk), 5.86 KB gzip CSS;
+  browser 61.43 KB gzip JS, 5.83 KB gzip CSS, engine 4617 kB. Inside the
+  64 KB / 8 KB budget (0.06 KB JS headroom).
+- Checked in headless Chromium on 2026-12-16: 49 checks passed (header menus,
+  Hide/Insert/Delete/Unhide with hidden rows and columns, right-click keeping
+  a multi-row/column selection, cell menu and corner, dialogs closing on
+  Escape, Enter, Ctrl+Enter and backdrop click). Not checked by hand: the
+  desktop window and the desktop file picker.
 
 Date: 2026-12-16 (fixes to unhide/F4, after the owner's test)
 
